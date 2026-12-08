@@ -36,7 +36,7 @@ ACP client ──stdio──▶ SonessAgent ──session model──▶ Decisio
 
 ```bash
 ./sbta stage
-target/out/jvm/scala-3.10.0/soness/universal/stage/bin/soness
+target/out/jvm/scala-3.10.1/soness/universal/stage/bin/soness
 ```
 
 Or use a native executable, which needs no JVM: each [release](https://github.com/jamesward/soness/releases) has
@@ -51,7 +51,7 @@ Configure an ACP client to launch that script. For example, in [Zed](https://zed
 {
   "agent_servers": {
     "soness": {
-      "command": "/path/to/soness/target/out/jvm/scala-3.10.0/soness/universal/stage/bin/soness",
+      "command": "/path/to/soness/target/out/jvm/scala-3.10.1/soness/universal/stage/bin/soness",
       "env": { "TYPESAFE_API_KEY": "…", "AWS_BEARER_TOKEN_BEDROCK": "…", "BEDROCK_MODEL_ID": "…" }
     }
   }
@@ -206,7 +206,7 @@ and when it started (`soness-2026-10-19T16-30-36.log`, the development build's `
 
 ```json
 "soness": {
-  "command": "/path/to/soness/target/out/jvm/scala-3.10.0/soness/universal/stage/bin/soness",
+  "command": "/path/to/soness/target/out/jvm/scala-3.10.1/soness/universal/stage/bin/soness",
   "args": ["--debug"],
   "env": { … }
 }

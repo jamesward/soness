@@ -1,6 +1,6 @@
 name := "soness"
 
-scalaVersion := "3.10.0"
+scalaVersion := "3.10.1"
 
 scalacOptions ++= Seq(
   "-language:strictEquality",
@@ -29,23 +29,23 @@ lazy val root = (project in file(".")).dependsOn(
 libraryDependencies ++= (if useLocal then Nil else Seq(
   "com.jamesward" %% "zio-acp"       % "0.1.0",
   "com.jamesward" %% "zio-bedrock"   % "0.2.0",
-  "com.jamesward" %% "zio-http-mcp"  % "0.12.0",
+  "com.jamesward" %% "zio-http-mcp"  % "0.16.2",
   "com.jamesward" %% "zio-decisions" % "0.2.0",
-  "com.jamesward" %% "zio-evals"     % "0.3.0" % Test,
+  "com.jamesward" %% "zio-evals"     % "0.4.0" % Test,
 ))
 
 libraryDependencies ++= Seq(
   "dev.zio"       %% "zio"             % zioVersion,
-  "dev.zio"       %% "zio-http"        % "3.11.6",
-  "dev.zio"       %% "zio-logging"     % "2.5.3",
+  "dev.zio"       %% "zio-http"        % "3.12.0",
+  "dev.zio"       %% "zio-logging"     % "2.5.5",
 
   "dev.zio"       %% "zio-test"     % zioVersion % Test,
   "dev.zio"       %% "zio-test-sbt" % zioVersion % Test,
 
-  "com.jamesward" % "skills" % "0.0.21" % Skills,
+  "com.jamesward" % "skills" % "0.0.30" % Skills,
 
   // the log explorer's (test code, `LogExplorer`): Tailwind's browser build, served from the test classpath
-  "org.webjars.npm" % "tailwindcss__browser" % "4.3.3" % Set(WebJar, Test),
+  "org.webjars.npm" % "tailwindcss__browser" % "4.3.4" % Set(WebJar, Test),
 )
 
 enablePlugins(JavaAppPackaging)

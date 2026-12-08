@@ -71,7 +71,7 @@ object LogExplorerSpec extends ZIOSpecDefault:
         entry  <- get(s"/api/entry?file=$named&i=3")
         other  <- get(s"/api/log?file=${java.net.URLEncoder.encode("/etc/passwd", "UTF-8")}")
         js     <- get("/static/explorer.js")
-        css    <- get("/webjars/tailwindcss__browser/4.3.3/dist/index.global.js")
+        css    <- get("/webjars/tailwindcss__browser/4.3.4/dist/index.global.js")
       yield
         val summary = api._2.fromJson[Json.Obj].toOption
         assertTrue(

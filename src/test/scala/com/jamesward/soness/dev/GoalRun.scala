@@ -24,7 +24,7 @@ import scala.jdk.CollectionConverters.*
  *
  * Run it outside sbt (the gates and the improvement's own build go through the project's sbt server, which a
  * `runMain` would hold): `./sbta Test/stage`, then
- * `target/out/jvm/scala-3.10.0/soness/test-stage/bin/soness-goal [--project <dir>] [--rounds <n>] [--no-improve]
+ * `target/out/jvm/scala-3.10.1/soness/test-stage/bin/soness-goal [--project <dir>] [--rounds <n>] [--no-improve]
  * [--eval] [--allow] <goal…>`. Each run's record is in `target/goal-runs/<stamp>/` of soness's project.
  */
 object GoalRun extends ZIOAppDefault:

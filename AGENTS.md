@@ -24,7 +24,7 @@ facts and exceptions.
 - zio-acp, zio-bedrock, zio-http-mcp, zio-decisions and (tests only) zio-evals are released artifacts. To change one
   of them and soness together, `./sbta -Dlocal …` (after `./sbta shutdown`) builds against the sibling checkouts
   `../zio-acp`, `../zio-bedrock`, `../zio-http-mcp`, `../zio-decisions` and `../zio-evals` instead. Never commit it
-  enabled. After switching, delete `target/out/jvm/scala-3.10.0/zio-*` if a sibling's classes show as `Not found`.
+  enabled. After switching, delete `target/out/jvm/scala-3.10.1/zio-*` if a sibling's classes show as `Not found`.
 - `src/test/scala/com/jamesward/zio_decisions/typesafe/FakeJev.scala` (and `JevDecisionEvalSpec`) are in
   zio-decisions' `typesafe` package because `FakeJev` is a `TypeSafe.Transport`, which with its wire types is
   package-private there.
@@ -68,7 +68,7 @@ facts and exceptions.
   architecture (checked with `IntelliJReplaySpec` against it), then a GitHub release with both and their checksums.
 - Smoke test after `stage`: `IntelliJReplaySpec` is the end-to-end check (it launches `Main` against fakes). By hand,
   startup checks each Bedrock model with a chat, so the staged script
-  (`target/out/jvm/scala-3.10.0/soness/universal/stage/bin/soness`) needs real Bedrock credentials, or
+  (`target/out/jvm/scala-3.10.1/soness/universal/stage/bin/soness`) needs real Bedrock credentials, or
   `SONESS_BEDROCK_API=mantle SONESS_BEDROCK_ENDPOINT=<an OpenAI-compatible fake>`, and a `TYPESAFE_API_KEY` (Jev
   isn't called at startup). Without a reachable model it exits with "no Bedrock model is available".
 - To see what a session does, run soness with `--debug` (in IntelliJ, `args` in `~/.jetbrains/acp.json`): every ACP
@@ -141,7 +141,7 @@ agents do, through `idea stdioMcpServer` with `IJ_MCP_SERVER_PORT` and `IJ_MCP_S
   failures, repeated calls, course corrections, rewritten replies) says where it went wrong, and
   `scripts/replay-arguments.py <log> <efforts>` replays its argument writing (reasoning effort, latency, tokens).
 - Self-improvement is the development build's, not production's: `Test / stage` stages
-  `target/out/jvm/scala-3.10.0/soness/test-stage/bin/soness-dev`, which is soness with the `SelfImprovement` extension
+  `target/out/jvm/scala-3.10.1/soness/test-stage/bin/soness-dev`, which is soness with the `SelfImprovement` extension
   (`src/test/scala/com/jamesward/soness/dev/`). Production soness (`stage`) ships none of it; the agent offers
   extension points (`Extension`: per-session processes, per-task tools, commands, background tasks) that it uses.
   On a clone of this repository (a remote naming jamesward/soness or jamesward/jevness), the development build:
@@ -163,7 +163,7 @@ agents do, through `idea stdioMcpServer` with `IJ_MCP_SERVER_PORT` and `IJ_MCP_S
     task's edits, read from the project's event log (`FileChanged`), so others' edits to the same files meanwhile
     aren't counted as its.
 - A goal, then soness improving itself from how it went (`com.jamesward.soness.dev.GoalRun`, no editor):
-  `./sbta Test/stage`, then `target/out/jvm/scala-3.10.0/soness/test-stage/bin/soness-goal [--project <dir>]
+  `./sbta Test/stage`, then `target/out/jvm/scala-3.10.1/soness/test-stage/bin/soness-goal [--project <dir>]
   [--rounds <n>] [--no-improve] [--eval] [--allow] <goal…>`. soness runs in that process (its ACP agent driven in
   memory: soness's own file tools and the project's `.mcp.json` servers; permission requests refused unless
   `--allow`) and works on the goal in the project (default: the current directory). The goal's turn is read back

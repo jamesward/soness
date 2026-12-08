@@ -22,6 +22,8 @@ libraryDependencies ++= Seq(
   "com.jamesward" %% "zio-http-mcp"  % "0.16.2",
   "com.jamesward" %% "zio-decisions" % "0.2.0",
   "com.jamesward" %% "zio-evals"     % "0.4.0" % Test,
+  // zio-evals' trajectory inspector (`./sbta inspector`; `TrajectoriesSpec` checks the trajectories with its index)
+  "com.jamesward" %% "zio-evals-inspector" % "0.4.0" % Test,
 )
 
 libraryDependencies ++= Seq(

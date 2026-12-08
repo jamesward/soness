@@ -80,7 +80,7 @@ object IntelliJReplaySpec extends ZIOSpecDefault:
       requests  <- Ref.make(Vector.empty[Json.Obj])
       llm       <- bedrock(requests)
       jev       <- FakeJev.serve(jevScript)
-      peer      <- launch(env(llm.encode, jev.encode) ++ logFile.map("SONESS_LOG_FILE" -> _), args)
+      peer      <- launch(env(llm.encode, jev.encode) ++ AcpSubprocess.debugEnv(logFile), args)
       lines     <- intellijCapture
       cwd       <- property("user.dir")
       captured   = if withOrders then lines(1) else lines(1).replace(""",{"type":"http","name":"orders","url":"${MCP_URL}","headers":[]}""", "")
@@ -238,11 +238,13 @@ object IntelliJReplaySpec extends ZIOSpecDefault:
         str(r.prompt, "result", "stopReason").contains("end_turn"),
       )
     },
-    test("--debug logs the ACP messages, the prompt, each tool call, Bedrock and Jev exchange, and keeps a copy in its file") {
+    test("--debug logs the ACP messages, the prompt, each tool call, Bedrock and Jev exchange, keeps a copy in its file, and records the task's trajectory") {
       for
         file   <- ZIO.acquireRelease(ZIO.attemptBlocking(Files.createTempFile("soness", ".log")))(f => ZIO.attemptBlocking(Files.deleteIfExists(f)).ignore)
         r      <- replay(List("--debug"), logFile = Some(file.toString))
         saved  <- ZIO.attemptBlocking(Files.readAllLines(file).asScala.toList)
+        // the trajectories, beside the log (`AcpSubprocess.debugEnv`)
+        turns  <- dev.TrajectoryView.turns(java.nio.file.Path.of(file.toString.stripSuffix(".log")))
         debug   = debugLines(r.logged)
       yield assertTrue(
         debug.exists(l => l.contains("ACP receive: ") && l.contains("session/prompt")),
@@ -256,6 +258,8 @@ object IntelliJReplaySpec extends ZIOSpecDefault:
         debug.filter(_.contains("tool call call-1")).forall(_.contains("session=")),
         r.logged.exists(l => l.contains("level=INFO") && l.contains("2 MCP servers, 4 tools")),
         saved.exists(l => l.contains("level=DEBUG") && l.contains("tool call call-1 get_project_info")),
+        turns.size == 1, turns.head.request.contains("Which Platinum-tier customers are in EMEA?"),
+        turns.head.calls.map(_.tool) == Vector("get_project_info"), turns.head.answer.contains("The project is soness."),
       )
     },
   ) @@ TestAspect.withLiveClock @@ TestAspect.withLiveSystem @@ TestAspect.timeout(2.minutes)

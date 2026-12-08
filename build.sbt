@@ -57,9 +57,10 @@ javaOptions ++= Seq(
 Test / mainClass := None
 
 // The trajectory inspector (zio-evals') is Test's app, on the development build's trajectories (`Trajectories`) and the
-// evals': `./sbta inspector`, or `./sbta "Test/run --port 8078 <file-or-directory>…"`
+// evals' (beside their logs, `AcpSubprocess.debugEnv`): `./sbta inspector`
 Test / run / mainClass := Some("com.jamesward.zio_evals.inspector.TrajectoryInspector")
-addCommandAlias("inspector", "Test/run target/trajectories target/evals/trajectories")
+// (`runMain`: the thin client's `Test/run` forks without the source dependencies' classes under `-Dlocal`)
+addCommandAlias("inspector", "Test/runMain com.jamesward.zio_evals.inspector.TrajectoryInspector target/trajectories target/evals/logs")
 
 // The subprocess specs launch soness's Main on the runtime classpath, and test fixtures (the stdio MCP server
 // standing in for IntelliJ IDEA's) on the test classpath.

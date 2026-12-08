@@ -63,7 +63,8 @@ object Trajectories:
     def recording: State = state.get._1
 
     /** Writes the trajectories that changed; a write that fails is logged, and tried again with the next change. */
-    def flush: UIO[Unit] =
+    def flush: UIO[Unit] = ZIO.suspendSucceed:
+      // taken when the flush runs, not when it's built: the periodic flush is built once
       val (s, dirty) = state.getAndUpdate((s, _) => (s, Set.empty))
       ZIO.foreachDiscard(dirty)(key => ZIO.foreachDiscard(Rendering.trajectory(s, key))(t => write(dir.resolve(fileName(key)), Atif.encode(t))))
         .catchAllCause(c => ZIO.succeed(state.updateAndGet((s, d) => (s, d ++ dirty))) *>

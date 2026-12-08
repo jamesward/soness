@@ -117,4 +117,13 @@ object TrajectoriesSpec extends ZIOSpecDefault:
           files.exists(_.endsWith("-session.json")) || files.exists(_.contains("process-")),
         )
     } @@ TestAspect.withLiveClock,
+    test("what isn't a task's end is written too, within FlushEvery: the process's ACP messages, its notes") {
+      for
+        dir   <- ZIO.attemptBlocking(Files.createTempDirectory("trajectories"))
+        files <- ZIO.scoped(
+                   (Activity(Activity.Event.Acp("client", sent = false, "{}")) *> ZIO.sleep(Trajectories.FlushEvery * 3) *>
+                     ZIO.attemptBlocking(Files.list(dir).toArray.toList.map(_.toString)))
+                     .provideSomeLayer[Scope](Trajectories.layer(dir)))
+      yield assertTrue(files.exists(_.contains("process-")))
+    } @@ TestAspect.withLiveClock,
   ).provideSome[Scope](Client.default) @@ TestAspect.timeout(120.seconds)

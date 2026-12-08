@@ -104,6 +104,9 @@ final class AcpWriter(name: String, command: AgentCommand, connection: UIO[Eithe
           ended   <- Clock.nanoTime
           written <- raced.fold(_ => slot.text.get.map(_.toString), ZIO.succeed(_))
           _       <- ZIO.logDebug(s"ACP search $name in ${(ended - started) / 1000000}ms (session ${slot.session.value.take(8)}): prompt=$prompt answer=$written")
+          _       <- Activity(Activity.Event.Exchange(Activity.Model.Search, name, (ended - started) / 1000000,
+                       Json.Obj("session" -> Json.Str(slot.session.value), "prompt" -> Json.Str(prompt)),
+                       Right(Json.Obj("answer" -> Json.Str(written)))))
         yield written
 
   /** `prompt` as it is, in a clean session: the agent's text and the time it took (for the evals' replays). */
@@ -120,6 +123,10 @@ final class AcpWriter(name: String, command: AgentCommand, connection: UIO[Eithe
           ended    <- Clock.nanoTime
           written  <- slot.text.get.map(_.toString)
           _        <- ZIO.logDebug(s"ACP writer $name in ${(ended - started) / 1000000}ms (session ${slot.session.value.take(8)}): prompt=$prompt answer=$written")
+          _        <- Activity(Activity.Event.Exchange(Activity.Model.Writer, name, (ended - started) / 1000000,
+                        Json.Obj("session" -> Json.Str(slot.session.value), "prompt" -> Json.Str(prompt)),
+                        Right(Json.Obj("answer" -> Json.Str(written))),
+                        response.usage.map(_.inputTokens.toLong), response.usage.map(_.outputTokens.toLong)))
         yield (written, response.usage.fold((0, 0))(u => (u.inputTokens.toInt, u.outputTokens.toInt)), (ended - started) / 1000000)
 
 object AcpWriter:
@@ -194,7 +201,9 @@ object AcpWriter:
    */
   private final class Collecting(sessions: Ref[Map[SessionId, Ref[StringBuilder]]], searching: Ref[Map[SessionId, Promise[Nothing, String]]])
       extends com.jamesward.zioacp.Client:
-    def sessionUpdate(n: SessionNotification): UIO[Unit] = n.update match
+    def sessionUpdate(n: SessionNotification): UIO[Unit] =
+      Activity(Activity.Event.Acp("writer", sent = false, n.toJson)) *> collect(n)
+    private def collect(n: SessionNotification): UIO[Unit] = n.update match
       case SessionUpdate.AgentMessageChunk(ContentBlock.Text(t, _, _), _, _) =>
         sessions.get.flatMap(_.get(n.sessionId).fold(ZIO.unit)(_.update(_.append(t))))
       // a searching session's search that completed with results: they're the search's answer

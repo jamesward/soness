@@ -19,8 +19,6 @@ facts and exceptions.
 
 ## Exceptions to zen-of-projects
 
-- sbt-reload only for the log explorer (test code, `~Test/runReload`): soness itself speaks ACP over stdio, not HTTP,
-  so there is nothing to reload in place.
 - zio-acp, zio-bedrock, zio-http-mcp, zio-decisions and (tests only) zio-evals are released artifacts. To change one
   and soness together, list its checkout in the gitignored `.local-deps` (sbt-local-deps; one directory a line, `#`
   for off): `../zio-acp`, `../zio-bedrock`, `../zio-http-mcp`, `../zio-decisions`, `../zio-evals`. Its dependency in
@@ -73,18 +71,24 @@ facts and exceptions.
   (`target/out/jvm/scala-3.10.1/soness/universal/stage/bin/soness`) needs real Bedrock credentials, or
   `SONESS_BEDROCK_API=mantle SONESS_BEDROCK_ENDPOINT=<an OpenAI-compatible fake>`, and a `TYPESAFE_API_KEY` (Jev
   isn't called at startup). Without a reachable model it exits with "no Bedrock model is available".
-- To see what a session does, run soness with `--debug` (in IntelliJ, `args` in `~/.jetbrains/acp.json`): every ACP
-  message, tool call and Bedrock/Jev exchange, in full, in `target/logs/soness-<date-time>.log` (`soness-dev-…` for
-  the development build; `SONESS_LOG_FILE` names the file instead, as the evals' `SONESS_EVAL_LOG` does).
-- To explore a debug log in a browser (each turn's time, tokens and calls; every record with what was sent where, its
-  request and response, how long it took and its tokens): `./sbta inspector` (`~Test/runReload`, sbt-reload: restarted on
-  every change to its Scala code; its JS and CSS are served from `src/test/resources/log-explorer/`, so an edit shows on
-  a refresh; `set Test / runReloadArgs += "<file-or-directory>"` for other logs than
-  `target/logs`' and `target/evals/logs`'), then http://127.0.0.1:8077. From an agent while it runs:
-  `Test/reloadStatus`, `Test/reloadOutput`, `Test/reloadPause` / `Test/reloadResume` around several edits. It's test
-  code (`src/test/scala/com/jamesward/soness/inspector/`, its page's JS and CSS in `src/test/resources/log-explorer/`),
-  zio-http with template2 and Tailwind's browser build from a WebJar (sbt-webjars). It listens on loopback only, with
-  no authentication, and serves only the `.log` files under the paths it's given. `LogExplorerSpec` checks it.
+- `--debug` is the development build's only (test code, `dev.Debugging`: `soness-dev`, `soness-goal`, and
+  `dev.DebugMain`, which the subprocess specs launch for `--debug`); production `Main` takes no arguments and
+  installs no recorder, so its `Activity` hooks do nothing. To see what a session does, run `soness-dev --debug` (in
+  IntelliJ, `args` in `~/.jetbrains/acp.json`): every ACP message, tool call and Bedrock/Jev exchange, in full, in
+  `target/logs/soness-dev-<date-time>.log` (`SONESS_LOG_FILE` names the file instead, as the evals' `SONESS_EVAL_LOG`
+  does), and each task as an ATIF trajectory in `target/trajectories/soness-dev-<date-time>/`
+  (`trajectory.Trajectories`; `SONESS_TRAJECTORIES` names the directory instead). Being ported: the debug log's
+  readers (`Transcript`, `Watch`, the transcript tools, self-improvement, the evals, the Python scripts, which become
+  Scala test code) move to the trajectories, then the debug log goes. `TrajectoriesSpec` checks the recording.
+- Production code tells what happens through `Activity` (task start and end, tool calls, model exchanges with their
+  requests and responses, ACP messages); the development build's `Trajectories.layer` records it as ATIF, with what
+  ATIF has no field for in `extra` (each exchange whole, call and result times, turn metrics, the process's ACP
+  messages). A new kind of event is an `Activity.Event`, told where it happens.
+- To explore the trajectories in a browser (each task's prompt, outcome, time, steps, calls, tokens; every step, call
+  and result with its timeline): `./sbta inspector` (zio-evals' `TrajectoryInspector` on `target/trajectories` and
+  `target/evals/trajectories`; `./sbta "Test/run [--port 8078] <file-or-directory>…"` for others), then
+  http://127.0.0.1:8078. It listens on loopback only, with no authentication, and serves only the `.json` files under
+  the paths it's given.
 - The default suite needs no network beyond dependency resolution: the MCP fixture, Bedrock (its OpenAI-compatible
   Mantle API) and Jev are local fakes.
 

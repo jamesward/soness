@@ -567,6 +567,8 @@ final class SonessAgent private (
         _       <- ZIO.acquireRelease(session.turns.update(_.updated(id, running)))(_ =>
                      session.turns.update(_ - id))
         _       <- ZIO.logDebug(s"prompt (task $id, model $model): $text")
+        _       <- ParallelLoop.currentLoop.locally(Some(s"${request.sessionId.value.take(8)}/task-$id"))(
+                     Activity(Activity.Event.TaskStarted(id, model, text)))
         calls   <- Ref.make(0)
         toolset  = reporting(request.sessionId, session.guard.bind(guarded(WebFetch.combine(session.toolset, extended(running)), forbidden), text,
                      running.progress.get.map(_.toList.dropRight(1))), calls, session.callIds, running, session.log, id, session.cwd)
@@ -637,6 +639,10 @@ final class SonessAgent private (
                      llmCalls = outcome.left.toOption.flatMap(_.toOption).fold(0)(_._2.usage.llmCalls),
                      project = session.cwd.map(_.toString)))
         _       <- session.ended.publish(turned)
+        _       <- ParallelLoop.currentLoop.locally(Some(taskLoop))(Activity(Activity.Event.TaskEnded(id, turned.answer,
+                     turned.metrics.map(m => route match
+                       case "" => m
+                       case r  => Json.Obj((m.fields :+ ("route" -> Json.Str(r)))*)), turned.failure)))
         _       <- ZIO.foreachDiscard(session.log)(_.append(EventLog.Event.TaskEnded(request.sessionId.value, id, endedAt,
                      outcome match
                        case Left(Right((_, result))) => result.ending
@@ -804,6 +810,7 @@ final class SonessAgent private (
       node    <- Promise.make[Nothing, ProcessTree.Id]
       ended    = (ending: String, reply: Option[String]) =>
                    running.reply.succeed(reply) *> session.turns.update(_ - id) *>
+                     Activity(Activity.Event.TaskEnded(id, reply, Some(Json.Obj("ending" -> Json.Str(ending), "route" -> Json.Str(label))), None)) *>
                      ZIO.foreachDiscard(session.log)(log => EventLog.now.flatMap(at =>
                        log.append(EventLog.Event.TaskEnded(sessionId.value, id, at, ending, reply))))
       // its own loop name and log annotation, not the launching task's (which the forked fiber would inherit)
@@ -811,6 +818,7 @@ final class SonessAgent private (
       _       <- ZIO.logAnnotate("session", sessionId.value):
                    ZIO.scoped(session.workspace.begin(taskLoop, request) *> Notices.bus.locally(Some(session.workspace.bus))(
                    ParallelLoop.currentLoop.locally(Some(taskLoop))(ZIO.logAnnotate("loop", taskLoop)(
+                   Activity(Activity.Event.TaskStarted(id, "", request, Some(label))) *>
                    session.tree.child(Some(session.node), ProcessTree.Kind.Task, s"task-$id", Some(short(request)), goal = Some(request)): nid =>
                      node.succeed(nid) *> work(new Extension.Background:
                        val id: Int = running.id
@@ -966,6 +974,7 @@ final class SonessAgent private (
           _      <- running.progress.update(_ :+ s"$name ${short(arguments.toJson)}")
           begun  <- Clock.instant
           _      <- ZIO.logDebug(s"tool call ${id.value} $name: ${arguments.toJson}")
+          _      <- Activity(Activity.Event.ToolCallStarted(id.value, name, arguments))
           // the loop it's for (a task's, a parallel part's) in `_meta.soness.loop`
           loop   <- ParallelLoop.currentLoop.get
           annotations = toolset.tools.find(_.name == name).flatMap(_.annotations)
@@ -992,11 +1001,14 @@ final class SonessAgent private (
                         id, status = Some(ToolCallStatus.Failed), rawOutput = Some(Json.Str("cancelled")),
                       ))).ignoreLogged,
                     ).tapBoth(
-                      error => ZIO.logDebug(s"tool call ${id.value} $name failed: ${message(error)}") *> client.sessionUpdate(sessionId, SessionUpdate.ToolCallUpdated(ToolCallUpdate(
+                      error => ZIO.logDebug(s"tool call ${id.value} $name failed: ${message(error)}") *>
+                        Clock.instant.flatMap(now => Activity(Activity.Event.ToolCallEnded(id.value, name,
+                          java.time.Duration.between(begun, now).toMillis, Left(message(error))))) *> client.sessionUpdate(sessionId, SessionUpdate.ToolCallUpdated(ToolCallUpdate(
                         id, status = Some(ToolCallStatus.Failed), rawOutput = Some(Json.Str(message(error))),
                       ))).ignoreLogged,
                       (elapsed, json) =>
                         ZIO.logDebug(s"tool call ${id.value} $name returned in ${elapsed.toMillis}ms: ${json.toJson}") *>
+                          Activity(Activity.Event.ToolCallEnded(id.value, name, elapsed.toMillis, Right(json))) *>
                           // an edit's result is what it changed, file by file, with the tool's own words after
                           ZIO.foreach(before)((p, old) => resolveIn(cwd, p).fold(ZIO.none)(fileText).map(now => (p, old, now))).flatMap: after =>
                             val (diffs, summary) = ToolCallView.changes(after.map((p, b, a) =>

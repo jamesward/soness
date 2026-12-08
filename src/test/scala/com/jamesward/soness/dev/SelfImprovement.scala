@@ -119,7 +119,7 @@ final class SelfImprovement(steps: Path => Improve.Steps = root => Improve.Local
       taken <- auto.get.map(_.get(root).fold(0)(_.taken))
       fresh  = all.drop(taken)
       _     <- auto.update(m => m.updatedWith(root)(_.map(_.copy(taken = all.size))))
-      o      = SelfImprovement.autoOptions(Logging.current)
+      o      = SelfImprovement.autoOptions(Debugging.current)
       _     <- if fresh.isEmpty then finished
                else session.background(s"${Improve.Name}: from ${fresh.size} new finding(s) of the observer", SelfImprovement.Label)(bg =>
                       SelfImprovement.exclusive(root)(rounds(session, root, o, bg, Some(fresh), chatty = false)).ensuring(finished))
@@ -276,6 +276,6 @@ object SelfImprovement:
 
 /** The development build of soness (`Test / stage`): production soness with self-improvement. */
 object Main extends ZIOAppDefault:
-  override val bootstrap = Logging.fromArgs("soness-dev")
+  override val bootstrap = Debugging.fromArgs("soness-dev")
   override def gracefulShutdownTimeout: Duration = 10.seconds
   def run = Soness.serve(List(SelfImprovement())).catchSome { case _: String => exit(ExitCode.failure) }

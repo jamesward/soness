@@ -58,7 +58,7 @@ Configure an ACP client to launch that script. For example, in [Zed](https://zed
 }
 ```
 
-Argument: `--debug` logs at debug level, and to a file of its own (see [Logging](#logging)).
+soness takes no arguments; the development build's `soness-dev` takes `--debug` (see [Logging](#logging)).
 
 | Variable | Required | Default | |
 | --- | --- | --- | --- |
@@ -199,14 +199,17 @@ on labelled calls.
 
 ACP has no logging channel, and stdout carries the protocol, so soness logs to stderr. ACP clients capture it:
 IntelliJ IDEA writes it to its `idea.log` (Help | Show Log in Files), one `[air-acp] stderr:` entry per chunk. For a
-log of its own, with everything the session sees, pass `--debug`: the log also goes to a file named for the process
-and when it started (`soness-2026-10-19T16-30-36.log`, the development build's `soness-dev-…`) in the build's
-`target/logs/` (`~/.cache/soness/logs/` for a soness not run from its build), its path logged at startup;
-`SONESS_LOG_FILE` names the file instead. In IntelliJ IDEA's `~/.jetbrains/acp.json`:
+log of its own, with everything the session sees, run the development build (`./sbta Test/stage`, then
+`target/out/jvm/scala-3.10.1/soness/test-stage/bin/soness-dev`) with `--debug`: the log also goes to a file named for
+the process and when it started (`soness-dev-2026-10-19T16-30-36.log`) in the build's `target/logs/`
+(`~/.cache/soness/logs/` for one not run from its build), its path logged at startup; `SONESS_LOG_FILE` names the file
+instead. Each task is also recorded as an [ATIF](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md)
+trajectory in `target/trajectories/soness-dev-…/`, which `./sbta inspector` shows. Production soness has no
+`--debug`. In IntelliJ IDEA's `~/.jetbrains/acp.json`:
 
 ```json
 "soness": {
-  "command": "/path/to/soness/target/out/jvm/scala-3.10.1/soness/universal/stage/bin/soness",
+  "command": "/path/to/soness/target/out/jvm/scala-3.10.1/soness/test-stage/bin/soness-dev",
   "args": ["--debug"],
   "env": { … }
 }

@@ -20,13 +20,17 @@ object AcpSubprocess:
    * executable `SONESS_NATIVE` names (`nativeImage`'s), so the subprocess specs check that too.
    */
   def sonessCommand(args: List[String] = Nil, jvmOptions: List[String] = Jvm): Task[(String, List[String])] =
-    System.env("SONESS_NATIVE").map(_.filter(_.nonEmpty)).flatMap:
+    // `--debug` is the development build's (test code), on the JVM whatever `SONESS_NATIVE` says
+    if args.contains("--debug") then jvm("soness.testClasspath", "com.jamesward.soness.dev.DebugMain", args, jvmOptions)
+    else System.env("SONESS_NATIVE").map(_.filter(_.nonEmpty)).flatMap:
       case Some(binary) => ZIO.succeed(binary -> args)
-      case None =>
-        for
-          javaHome  <- property("java.home")
-          classpath <- property("soness.classpath")
-        yield s"$javaHome/bin/java" -> (jvmOptions ++ List("-cp", classpath, "com.jamesward.soness.Main") ++ args)
+      case None         => jvm("soness.classpath", "com.jamesward.soness.Main", args, jvmOptions)
+
+  private def jvm(classpathProperty: String, main: String, args: List[String], jvmOptions: List[String]): Task[(String, List[String])] =
+    for
+      javaHome  <- property("java.home")
+      classpath <- property(classpathProperty)
+    yield s"$javaHome/bin/java" -> (jvmOptions ++ List("-cp", classpath, main) ++ args)
 
   private val Jvm = List("--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow")
 

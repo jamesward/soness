@@ -30,7 +30,7 @@ import scala.jdk.CollectionConverters.*
 object GoalRun extends ZIOAppDefault:
 
   // the debug detail (every exchange and call) in the run's log file; stderr shows the progress
-  override val bootstrap = Logging.layer(Options(debug = true), "soness-goal", quietConsole = true)
+  override val bootstrap = Debugging.layer(Options(debug = true), "soness-goal", quietConsole = true)
   override def gracefulShutdownTimeout: Duration = 10.seconds
 
   final case class Args(goal: String, project: Path, soness: Path, rounds: Int, improve: Boolean, eval: Boolean,
@@ -272,13 +272,13 @@ object GoalRun extends ZIOAppDefault:
     (for
       raw     <- getArgs
       cwd      = Path.of("").toAbsolutePath
-      home     = Logging.logsDir.getParent.getParent // target/logs → the build
+      home     = Debugging.logsDir.getParent.getParent // target/logs → the build
       args    <- ZIO.fromEither(parse(raw.toList, cwd, home)).mapError(IllegalArgumentException(_))
-      _       <- ZIO.foreachDiscard(Logging.current)(l => ZIO.logInfo(s"goal run: the debug log is $l"))
+      _       <- ZIO.foreachDiscard(Debugging.current)(l => ZIO.logInfo(s"goal run: the debug log is $l"))
       catalog <- Soness.catalog.mapError(IllegalStateException(_))
       stamp   <- Clock.localDateTime.map(_.format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")))
       out      = args.soness.resolve("target").resolve("goal-runs").resolve(stamp)
-      _       <- runWith(args, catalog, Improve.Local(args.soness), Logging.current, out)
+      _       <- runWith(args, catalog, Improve.Local(args.soness), Debugging.current, out)
       _       <- Console.printLine(s"The run's record: $out")
     yield ()).provideSome[Scope & ZIOAppArgs](Soness.httpClient)
       .tapError(e => ZIO.logError(Option(e.getMessage).getOrElse(e.toString)))

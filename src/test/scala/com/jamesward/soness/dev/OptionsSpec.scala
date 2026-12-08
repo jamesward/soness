@@ -1,7 +1,8 @@
-package com.jamesward.soness
+package com.jamesward.soness.dev
 
 import zio.test.*
 
+/** The development build's `--debug` (production soness takes no arguments). */
 object OptionsSpec extends ZIOSpecDefault:
   def spec = suite("Options")(
     test("no arguments is info logging to stderr only; --debug logs at debug level") {
@@ -14,10 +15,10 @@ object OptionsSpec extends ZIOSpecDefault:
       )
     },
     test("a --debug log is named for the process and its start, in the build's target/logs") {
-      val file = Logging.debugFile("soness")
+      val file = Debugging.debugFile("soness")
       assertTrue(
-        sys.env.contains("SONESS_LOG_FILE") || file.getParent.equals(Logging.logsDir),
-        Logging.logsDir.endsWith(java.nio.file.Paths.get("target", "logs")),
+        sys.env.contains("SONESS_LOG_FILE") || file.getParent.equals(Debugging.logsDir),
+        Debugging.logsDir.endsWith(java.nio.file.Paths.get("target", "logs")),
         sys.env.contains("SONESS_LOG_FILE") || file.getFileName.toString.matches("""soness-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.log"""),
       )
     },

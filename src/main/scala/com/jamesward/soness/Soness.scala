@@ -340,19 +340,28 @@ object Soness:
         catalog <- catalogEnding(extensions.flatMap(_.endsTurn).toSet).tapError(reason => ZIO.logError(reason))
         _       <- ZIO.logInfo(s"models ${catalog.models.mkString(", ")}")
         parent  <- ZIO.scope
-        _       <- AcpAgent.serveStdio()(client => SonessAgent.make(client, http, catalog, parent, extensions,
+        // the client's messages, for a build that records them (`Activity`)
+        _       <- ZIO.scoped(com.jamesward.zioacp.Transport.stdio.flatMap(stdio => AcpAgent.serve(Activity.observed("client", stdio))(client => SonessAgent.make(client, http, catalog, parent, extensions,
                        // the user's other soness processes see this one's work in /status, and it sees theirs
-                       Option.unless(sys.env.get("SONESS_PEERS").exists(_.trim.equalsIgnoreCase("false")))(Peers.defaultDir)))
+                       Option.unless(sys.env.get("SONESS_PEERS").exists(_.trim.equalsIgnoreCase("false")))(Peers.defaultDir)))))
       yield ()
     program.provideSome[Scope](httpClient.mapError(e => s"the HTTP client couldn't start: ${e.getMessage}"))
 
-/** The soness ACP agent on stdin and stdout; see [[Options]] for its arguments. */
+/**
+ * The soness ACP agent on stdin and stdout. It takes no arguments: `--debug` is the development build's (`soness-dev`,
+ * test code), so production soness records nothing beyond its info log on stderr.
+ */
 object Main extends ZIOAppDefault:
-  // stdout carries the protocol, so logs go to stderr (and, with --debug, a file of their own)
-  override val bootstrap = Logging.fromArgs("soness")
+  // stdout carries the protocol, so logs go to stderr
+  override val bootstrap = Logging.layer
 
   // a SIGTERM (or SIGINT) interrupts the agent, which closes its sessions (stopping their MCP servers and ACP writers);
   // a finalizer that hangs doesn't keep the process alive past this
   override def gracefulShutdownTimeout: Duration = 10.seconds
 
-  def run = Soness.serve(Nil).catchSome { case _: String => exit(ExitCode.failure) }
+  val usage = "usage: soness (no arguments; --debug is the development build's, soness-dev)"
+
+  def run =
+    getArgs.flatMap: args =>
+      if args.nonEmpty then ZIO.succeed(java.lang.System.err.println(s"unknown argument: ${args.head}\n$usage")) *> exit(ExitCode.failure)
+      else Soness.serve(Nil).catchSome { case _: String => exit(ExitCode.failure) }

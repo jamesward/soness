@@ -33,9 +33,6 @@ libraryDependencies ++= Seq(
   "dev.zio"       %% "zio-test-sbt" % zioVersion % Test,
 
   "com.jamesward" % "skills" % "0.0.30" % Skills,
-
-  // the log explorer's (test code, `LogExplorer`): Tailwind's browser build, served from the test classpath
-  "org.webjars.npm" % "tailwindcss__browser" % "4.3.4" % Set(WebJar, Test),
 )
 
 enablePlugins(JavaAppPackaging)
@@ -59,11 +56,10 @@ javaOptions ++= Seq(
 // Specs have main methods too; only Compile has an application entry point.
 Test / mainClass := None
 
-// The log explorer (test code) is Test's app: `~Test/runReload` (sbt-reload) runs it and restarts it on every change,
-// its page's JS and CSS included; `Test / runReloadArgs` takes `--port` and the logs' paths
-Test / run / mainClass := Some("com.jamesward.soness.inspector.LogExplorer")
-Test / runReloadArgs := Seq("--static", "src/test/resources/log-explorer")
-addCommandAlias("inspector", "~Test/runReload")
+// The trajectory inspector (zio-evals') is Test's app, on the development build's trajectories (`Trajectories`) and the
+// evals': `./sbta inspector`, or `./sbta "Test/run --port 8078 <file-or-directory>…"`
+Test / run / mainClass := Some("com.jamesward.zio_evals.inspector.TrajectoryInspector")
+addCommandAlias("inspector", "Test/run target/trajectories target/evals/trajectories")
 
 // The subprocess specs launch soness's Main on the runtime classpath, and test fixtures (the stdio MCP server
 // standing in for IntelliJ IDEA's) on the test classpath.

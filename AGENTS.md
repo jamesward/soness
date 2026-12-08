@@ -154,6 +154,8 @@ agents do, through `idea stdioMcpServer` with `IJ_MCP_SERVER_PORT` and `IJ_MCP_S
   `target/out/jvm/scala-3.10.1/soness/test-stage/bin/soness-dev`, which is soness with the `SelfImprovement` extension
   (`src/test/scala/com/jamesward/soness/dev/`). Production soness (`stage`) ships none of it; the agent offers
   extension points (`Extension`: per-session processes, per-task tools, commands, background tasks) that it uses.
+  On any project, the development build's `/restart` (`dev.Restart`) exits the process for the client to start the
+  new build, and its sessions are told when `Test / stage` replaces the staged directory they run from.
   On a clone of this repository (a remote naming jamesward/soness or jamesward/jevness), the development build:
   - runs the observer, a process of each session's tree that reads the session's own turns as every task publishes
     them (the session's shared state; no log needed), and records findings of what soness could do better in

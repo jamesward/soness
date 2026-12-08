@@ -714,6 +714,7 @@ final class SonessAgent private (
       def ended: ZIO[Scope, Nothing, Dequeue[Transcript.Turn]] = session.ended.subscribe
       def say(text: String): UIO[Unit] =
         client.sessionUpdate(sessionId, SessionUpdate.AgentMessageChunk(ContentBlock.text(text + "\n\n"))).ignoreLogged
+      def tell(text: String): UIO[Unit] = deliver(sessionId, session, text)
       def fork(zio: UIO[Any]): UIO[Unit] = zio.forkIn(session.scope).unit
       def toolsIn(dir: java.nio.file.Path): ZIO[Scope, Throwable, Extension.Tools] =
         for

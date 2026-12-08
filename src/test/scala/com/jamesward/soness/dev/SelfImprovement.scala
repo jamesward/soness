@@ -280,4 +280,4 @@ object SelfImprovement:
 object Main extends ZIOAppDefault:
   override val bootstrap = Debugging.fromArgs("soness-dev")
   override def gracefulShutdownTimeout: Duration = 10.seconds
-  def run = Soness.serve(List(SelfImprovement(), Transcripts())).catchSome { case _: String => exit(ExitCode.failure) }
+  def run = Soness.serve(List(SelfImprovement(), Transcripts(), Restart())).catchSome { case _: String => exit(ExitCode.failure) }

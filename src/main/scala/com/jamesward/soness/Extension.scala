@@ -49,6 +49,11 @@ object Extension:
     def ended: ZIO[Scope, Nothing, Dequeue[Transcript.Turn]]
     /** Says `text` in the session's chat. */
     def say(text: String): UIO[Unit]
+    /**
+     * Says `text` in the session's chat where the client shows it: at once while a prompt turn of the session is open
+     * (a client shows a message only then), and kept for the next turn otherwise.
+     */
+    def tell(text: String): UIO[Unit]
     /** Runs `zio` in the background for the session's life. */
     def fork(zio: UIO[Any]): UIO[Unit]
     /**

@@ -303,6 +303,10 @@ carry `session=<id>`. Debug logs contain prompts, tool data and model output, so
     `SONESS_SELF_IMPROVE_ROUNDS` (default 1) rounds a run, `SONESS_SELF_IMPROVE_EVAL=true` gates on the quick eval too (paid, about 15 minutes a round), and
     `SONESS_SELF_IMPROVE=false` turns the runs off (findings are still recorded);
   - `self_improve` ("run 3 self-improvement rounds, with the eval") starts such a run on request, on all the findings.
+- `/restart`, in the development build only (`dev.Restart`, on any project): the process exits a second after its
+  answer (finalizers run: trajectories written, servers stopped) and the client starts it again, from the new build,
+  for the next message. When `Test / stage` replaces the staged `test-stage` directory a running `soness-dev` came
+  from, each of its sessions is told once (at once, and again at the next turn) that `/restart` runs the new build.
 - `session/cancel` stops the turn; `session/close` disconnects the session's MCP servers and stops its stdio servers
   (as does the agent's exit, for sessions left open).
 - A JetBrains IDE's MCP server in router mode (IntelliJ IDEA gives ACP agents one with a single tool, `execute_tool`,

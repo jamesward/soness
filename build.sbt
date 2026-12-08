@@ -14,25 +14,15 @@ skillsJarsOutputDir := Some(file(".agents/skills"))
 
 val zioVersion = "2.1.27"
 
-// `./sbta -Dlocal …` builds against the sibling checkouts (../zio-acp, ../zio-bedrock, ../zio-http-mcp,
-// ../zio-decisions, ../zio-evals) instead of their releases, to change a library and soness together (see AGENTS.md)
-val useLocal = sys.props.contains("local")
-val localCheckouts = Seq("zio-acp", "zio-bedrock", "zio-http-mcp", "zio-decisions").map(name => file("..") / name)
-val localEvals = file("..") / "zio-evals"
-
-lazy val root = (project in file(".")).dependsOn(
-  (if useLocal then localCheckouts.map(dir => RootProject(dir): ClasspathDep[ProjectReference]) :+
-    (RootProject(localEvals) % "test->compile")
-  else Nil) *
-)
-
-libraryDependencies ++= (if useLocal then Nil else Seq(
+// Changing a library and soness together: list its checkout in the gitignored `.local-deps` (sbt-local-deps), and
+// its dependency below comes from that source instead of the release (see AGENTS.md)
+libraryDependencies ++= Seq(
   "com.jamesward" %% "zio-acp"       % "0.1.0",
   "com.jamesward" %% "zio-bedrock"   % "0.2.0",
   "com.jamesward" %% "zio-http-mcp"  % "0.16.2",
   "com.jamesward" %% "zio-decisions" % "0.2.0",
   "com.jamesward" %% "zio-evals"     % "0.4.0" % Test,
-))
+)
 
 libraryDependencies ++= Seq(
   "dev.zio"       %% "zio"             % zioVersion,

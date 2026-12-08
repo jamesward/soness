@@ -18,3 +18,6 @@ dist
 /.agents/skills/
 /.soness/
 /.env
+
+# sibling checkouts used from source (sbt-local-deps): a developer's own, never committed
+/.local-deps

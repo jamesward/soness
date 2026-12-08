@@ -21,10 +21,10 @@ facts and exceptions.
 
 - sbt-reload only for the log explorer (test code, `~Test/runReload`): soness itself speaks ACP over stdio, not HTTP,
   so there is nothing to reload in place.
-- zio-acp, zio-bedrock, zio-http-mcp, zio-decisions and (tests only) zio-evals are released artifacts. To change one
-  of them and soness together, `./sbta -Dlocal …` (after `./sbta shutdown`) builds against the sibling checkouts
-  `../zio-acp`, `../zio-bedrock`, `../zio-http-mcp`, `../zio-decisions` and `../zio-evals` instead. Never commit it
-  enabled. After switching, delete `target/out/jvm/scala-3.10.1/zio-*` if a sibling's classes show as `Not found`.
+- zio-acp, zio-bedrock, zio-http-mcp, zio-decisions and (tests only) zio-evals are released artifacts. The `local`
+  flag (zen-of-projects "Working on a dependency from source") builds against the sibling checkouts `../zio-acp`,
+  `../zio-bedrock`, `../zio-http-mcp`, `../zio-decisions` and `../zio-evals` instead. After switching, delete
+  `target/out/jvm/scala-3.10.1/zio-*` if a sibling's classes show as `Not found`.
 - `src/test/scala/com/jamesward/zio_decisions/typesafe/FakeJev.scala` (and `JevDecisionEvalSpec`) are in
   zio-decisions' `typesafe` package because `FakeJev` is a `TypeSafe.Transport`, which with its wire types is
   package-private there.

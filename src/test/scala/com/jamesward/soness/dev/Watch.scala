@@ -46,4 +46,4 @@ object Watch:
   private def ended(path: Path): Task[List[Transcript.Turn]] =
     TrajectoryView.files(path).flatMap(fs => ZIO.foreach(fs)(f =>
       TrajectoryView.read(f).tapErrorCause(c => ZIO.logWarningCause(s"watch: reading $f failed", c)).option))
-      .map(_.flatten.filter(_.ended).flatMap(TrajectoryView.turn))
+      .map(_.flatten.filter(_.endedAt.isDefined))

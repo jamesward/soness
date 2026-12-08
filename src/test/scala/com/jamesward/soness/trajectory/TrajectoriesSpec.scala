@@ -54,7 +54,7 @@ object TrajectoriesSpec extends ZIOSpecDefault:
       val decoded = task.map(Atif.encode(_)).map(Atif.decode)
       val steps = task.toList.flatMap(_.steps.toList)
       val agents = steps.collect { case a: Step.Agent => a }
-      val extra = agents.headOption.flatMap(_.extra).flatMap(e => AtifJson.fromObj[Rendering.StepExtra](e).toOption)
+      val extra = agents.headOption.flatMap(_.extra).flatMap(e => AtifJson.fromObj[Extra.Step](e).toOption)
       val sub = task.toList.flatMap(_.subagentTrajectories)
       val index = TrajectoryIndex.of(task.map(Atif.encode(_)).getOrElse(""))
       assertTrue(
@@ -66,7 +66,7 @@ object TrajectoriesSpec extends ZIOSpecDefault:
         agents.head.llmCallCount.contains(2),
         agents.head.metrics.flatMap(_.promptTokens).contains(7070L),
         agents.head.modelName.contains("model-a"),
-        extra.exists(_.exchanges.map(e => (e.kind, e.durationMs)) == List("decision" -> 500L, "bedrock" -> 900L)),
+        extra.exists(_.exchanges.map(e => (e.kind, e.durationMs)) == List("decision" -> Some(500L), "bedrock" -> Some(900L))),
         extra.exists(_.exchanges.head.request.toJson == """{"q":1}"""),
         steps.exists { case s: Step.System => s.message == Content("course correction: read it again"); case _ => false },
         // the reply's writing and the answer
@@ -77,6 +77,9 @@ object TrajectoriesSpec extends ZIOSpecDefault:
           .flatMap(_.extra).exists(_.toJson.contains("\"is_error\":true")),
         process.flatMap(_.extra).exists(_.toJson.contains("initialize")),
         index.summary.problems.isEmpty,
+        // each exchange is a row of the inspector's, request and response whole
+        index.summary.entries.collect { case e if e.kind == TrajectoryIndex.Kind.Exchange => e.title }.toList ==
+          List("decision jev", "bedrock model-a", "bedrock model-a"),
         index.summary.trajectories.map(_.prompt).headOption.contains("fix it"),
         index.summary.trajectories.head.failedCalls == 0, index.summary.trajectories(1).failedCalls == 1,
       )
@@ -102,7 +105,7 @@ object TrajectoriesSpec extends ZIOSpecDefault:
       yield
         val trajectory = Atif.decode(text)
         val agents = trajectory.toOption.toList.flatMap(_.steps.toList).collect { case a: Step.Agent => a }
-        val exchanges = agents.flatMap(_.extra).flatMap(e => AtifJson.fromObj[Rendering.StepExtra](e).toOption).flatMap(_.exchanges)
+        val exchanges = agents.flatMap(_.extra).flatMap(e => AtifJson.fromObj[Extra.Step](e).toOption).flatMap(_.exchanges)
         assertTrue(
           result.answer == "C0046 has orders",
           trajectory.isRight,

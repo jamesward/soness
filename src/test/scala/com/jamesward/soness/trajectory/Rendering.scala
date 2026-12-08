@@ -20,36 +20,10 @@ import java.time.{Duration, Instant}
  */
 object Rendering:
 
-  /** One exchange with a model, in an agent step's `extra.exchanges`. */
-  final case class ExchangeExtra(
-    kind: String,
-    model: String,
-    timestamp: String,
-    @fieldName("duration_ms") durationMs: Long,
-    request: Json,
-    response: Option[Json] = None,
-    error: Option[String] = None,
-    @fieldName("input_tokens") inputTokens: Option[Long] = None,
-    @fieldName("output_tokens") outputTokens: Option[Long] = None,
-  ) derives Schema
-
-  final case class StepExtra(
-    @fieldName("message_timestamp") messageTimestamp: Option[String] = None,
-    exchanges: List[ExchangeExtra] = Nil,
-  ) derives Schema
+  // zio-evals' `atif.Extra` holds what's shared (times, a result's failure, each exchange with a model whole); these
+  // are soness's own
 
   final case class NoteExtra(level: String) derives Schema
-
-  final case class CallExtra(timestamp: String) derives Schema
-
-  final case class ResultExtra(
-    timestamp: String,
-    @fieldName("duration_ms") durationMs: Long,
-    @fieldName("is_error") isError: Boolean,
-    @fieldName("tool_name") toolName: String,
-  ) derives Schema
-
-  final case class MetricsExtra(timestamp: String) derives Schema
 
   final case class AcpExtra(timestamp: String, peer: String, sent: Boolean, message: String) derives Schema
 
@@ -127,24 +101,24 @@ object Rendering:
       val results = calls.flatMap(c => c.ended.map(e => ObservationResult(
         Some(ToolCallId(c.id)),
         Some(Content(e.result.fold(identity, _.toJson))),
-        extra = obj(ResultExtra(e.at.toString, e.ms, e.result.isLeft, c.tool)),
+        extra = obj(Extra.Result(Some(e.result.isLeft), Some(c.tool), Some(Timestamp(e.at)), Some(e.ms))),
       )))
       Step.Agent(
         stepId = id,
         message = Content(message.fold("")(_._2)),
         timestamp = Some(Timestamp(at)),
         modelName = writers.lastOption.map(_.model),
-        toolCalls = calls.map(c => ToolCall(ToolCallId(c.id), c.tool, c.arguments, obj(CallExtra(c.at.toString)))).toList,
+        toolCalls = calls.map(c => ToolCall(ToolCallId(c.id), c.tool, c.arguments, obj(Extra.ToolCall(timestamp = Some(Timestamp(c.at)))))).toList,
         observation = NonEmptyChunk.fromIterableOption(results).map(Observation(_)),
         metrics = Option.when(in.nonEmpty || out.nonEmpty)(Metrics(Option.when(in.nonEmpty)(in.sum), Option.when(out.nonEmpty)(out.sum),
-          extra = exchanges.lastOption.flatMap(e => obj(MetricsExtra(e.at.toString))))),
+          extra = exchanges.lastOption.flatMap(e => obj(Extra.Metrics(timestamp = Some(Timestamp(e.at))))))),
         llmCallCount = Option.when(exchanges.nonEmpty)(exchanges.size),
-        extra = obj(StepExtra(message.map(_._1.toString), exchanges.map(exchangeExtra).toList)),
+        extra = obj(Extra.Step(messageTimestamp = message.map(m => Timestamp(m._1)), exchanges = exchanges.map(exchangeExtra).toList)),
       )
 
-  private def exchangeExtra(e: Exchange): ExchangeExtra =
+  private def exchangeExtra(e: Exchange): Extra.Exchange =
     val (in, out) = tokens(e)
-    ExchangeExtra(kindName(e.kind), e.model, e.at.minus(Duration.ofMillis(e.ms)).toString, e.ms, e.request,
+    Extra.Exchange(kindName(e.kind), e.model, Some(Timestamp(e.at.minus(Duration.ofMillis(e.ms)))), Some(e.ms), e.request,
       e.response.toOption, e.response.left.toOption, in, out)
 
   def kindName(kind: Activity.Model): String = kind match

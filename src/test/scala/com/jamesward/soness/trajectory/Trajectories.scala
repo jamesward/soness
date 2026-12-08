@@ -4,11 +4,10 @@ import com.jamesward.soness.Activity
 import com.jamesward.soness.dev.Debugging
 import com.jamesward.soness.trajectory.Recording.{Key, State}
 import com.jamesward.zio_decisions.orchestration.ParallelLoop
-import com.jamesward.zio_evals.atif.Atif
+import com.jamesward.zio_evals.TrajectoryFiles
 import zio.*
 
-import java.nio.charset.StandardCharsets.UTF_8
-import java.nio.file.{Files, Path, StandardCopyOption}
+import java.nio.file.Path
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicReference
 
@@ -66,17 +65,9 @@ object Trajectories:
     def flush: UIO[Unit] = ZIO.suspendSucceed:
       // taken when the flush runs, not when it's built: the periodic flush is built once
       val (s, dirty) = state.getAndUpdate((s, _) => (s, Set.empty))
-      ZIO.foreachDiscard(dirty)(key => ZIO.foreachDiscard(Rendering.trajectory(s, key))(t => write(dir.resolve(fileName(key)), Atif.encode(t))))
+      ZIO.foreachDiscard(dirty)(key => ZIO.foreachDiscard(Rendering.trajectory(s, key))(t => TrajectoryFiles.writeAtomically(dir.resolve(fileName(key)), t, indent = None)))
         .catchAllCause(c => ZIO.succeed(state.updateAndGet((s, d) => (s, d ++ dirty))) *>
           ZIO.logWarningCause(s"writing trajectories to $dir failed", c))
-
-    private def write(file: Path, text: String): Task[Unit] =
-      ZIO.attemptBlocking:
-        Files.createDirectories(file.getParent)
-        val temporary = file.resolveSibling(s".${file.getFileName}.tmp")
-        Files.writeString(temporary, text, UTF_8)
-        Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-      .unit
 
   object Recorder:
     def make(dir: Path): Recorder = Recorder(dir, AtomicReference((State(), Set.empty[Key])))

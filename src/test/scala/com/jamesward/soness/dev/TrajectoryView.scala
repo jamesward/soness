@@ -52,23 +52,17 @@ object TrajectoryView:
   private def traverse[A, B](as: List[A])(f: A => Either[String, B]): Either[String, List[B]] =
     as.foldRight[Either[String, List[B]]](Right(Nil))((a, acc) => f(a).flatMap(b => acc.map(b :: _)))
 
-  private def instant(text: String, what: String): Either[String, Instant] =
-    scala.util.Try(Instant.parse(text)).toEither.left.map(_ => s"$what: not an instant: $text")
+  private def instant(t: Timestamp, what: String): Either[String, Instant] =
+    t.toInstant.toRight(s"$what: not an instant: ${t.value}")
 
-  private def text(content: Content): String = content match
-    case Content.Text(text)   => text
-    case Content.Parts(parts) => parts.map {
-        case ContentPart.Text(text)    => text
-        case ContentPart.Image(source) => s"[image ${source.path}]"
-        case ContentPart.Audio(source) => s"[audio ${source.path}]"
-      }.mkString("\n")
+  private def text(content: Content): String = content.asText
 
   private def at(step: Step): Either[String, Instant] =
     step.timestamp.flatMap(_.toInstant).toRight(s"step ${step.stepId} has no timestamp")
 
   /** What one trajectory (the task's own, or a part's) holds. */
   private final case class Read(calls: List[Transcript.Call], notes: List[Transcript.Event],
-      exchanges: List[Rendering.ExchangeExtra], times: List[Instant])
+      exchanges: List[Extra.Exchange], times: List[Instant])
 
   private def readSteps(loop: Option[String], t: Trajectory): Either[String, Read] =
     traverse(t.steps.toList)(step => readStep(loop, step)).map(rs =>
@@ -86,7 +80,7 @@ object TrajectoryView:
       case a: Step.Agent =>
         for
           start     <- at(a)
-          stepExtra <- extra[Rendering.StepExtra](a.extra, s"step ${a.stepId}")
+          stepExtra <- extra[Extra.Step](a.extra, s"step ${a.stepId}")
           results    = a.observation.toList.flatMap(_.results.toList)
           calls     <- traverse(a.toolCalls)(c => call(loop, start, c, results.find(_.sourceCallId.contains(c.id))))
         yield Read(calls.map(_._1), Nil, stepExtra.toList.flatMap(_.exchanges), start :: calls.flatMap(_._2))
@@ -95,14 +89,14 @@ object TrajectoryView:
   private def call(loop: Option[String], stepAt: Instant, c: ToolCall, result: Option[ObservationResult])
       : Either[String, (Transcript.Call, Option[Instant])] =
     for
-      callExtra   <- extra[Rendering.CallExtra](c.extra, s"call ${c.id.value}")
-      startedAt   <- callExtra.fold(Right(stepAt))(e => instant(e.timestamp, s"call ${c.id.value}"))
-      resultExtra <- result.fold(Right(None))(r => extra[Rendering.ResultExtra](r.extra, s"result of ${c.id.value}"))
-      endedAt     <- resultExtra.fold(Right(None))(e => instant(e.timestamp, s"result of ${c.id.value}").map(Some(_)))
+      callExtra   <- extra[Extra.ToolCall](c.extra, s"call ${c.id.value}")
+      startedAt   <- callExtra.flatMap(_.timestamp).fold(Right(stepAt))(t => instant(t, s"call ${c.id.value}"))
+      resultExtra <- result.fold(Right(None))(r => extra[Extra.Result](r.extra, s"result of ${c.id.value}"))
+      endedAt     <- resultExtra.flatMap(_.timestamp).fold(Right(None))(t => instant(t, s"result of ${c.id.value}").map(Some(_)))
     yield
       val content = result.flatMap(_.content).fold("")(text)
-      (Transcript.Call(c.id.value, c.functionName, loop, c.arguments.toJson, startedAt, resultExtra.map(_.durationMs),
-        result.map(_ => if resultExtra.exists(_.isError) then Left(content) else Right(content))), endedAt)
+      (Transcript.Call(c.id.value, c.functionName, loop, c.arguments.toJson, startedAt, resultExtra.flatMap(_.durationMs),
+        result.map(_ => if resultExtra.exists(_.isError.contains(true)) then Left(content) else Right(content))), endedAt)
 
   /** A task's trajectory as its turn; an error for one that isn't a soness task's. */
   def turn(t: Trajectory): Either[String, Transcript.Turn] =
@@ -129,8 +123,8 @@ object TrajectoryView:
         session = session, task = task, request = text(user.message), startedAt = started,
         endedAt = Option.when(ended)(parts.flatMap(_.times).maxOption.getOrElse(started)),
         calls = calls.toVector, events = (callEvents ++ notes).sortBy(_.at).toVector,
-        jevCalls = decisions.size, jevMs = decisions.map(_.durationMs).sum,
-        llmCalls = writings.size, llmMs = writings.map(_.durationMs).sum,
+        jevCalls = decisions.size, jevMs = decisions.flatMap(_.durationMs).sum,
+        llmCalls = writings.size, llmMs = writings.flatMap(_.durationMs).sum,
         warnings = notes.map(_.text).collect { case w if w.startsWith("WARN ") => w.stripPrefix("WARN ") }.toVector,
         answer = answer, metrics = soness.metrics, failure = soness.failure, project = soness.project,
       )

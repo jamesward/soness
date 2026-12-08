@@ -92,7 +92,8 @@ facts and exceptions.
   messages). A new kind of event is an `Activity.Event`, told where it happens.
 - To explore the trajectories in a browser (each task's prompt, outcome, time, steps, calls, tokens; every step, call
   and result with its timeline): `./sbta inspector` (zio-evals' `TrajectoryInspector` on `target/trajectories` and
-  `target/evals/logs`, where an eval's are beside its log; `./sbta "Test/runMain com.jamesward.zio_evals.inspector.TrajectoryInspector [--port 8078] <file-or-directory>…"` for others), then
+  `target/evals/logs`, where an eval's are beside its log; `./sbta "Test/runMain com.jamesward.zio_evals.inspector.TrajectoryInspector [--port 8078] <file-or-directory>…"` for others;
+  paths, and the files it names, are relative to the build: `Test / run / javaOptions` sets its base), then
   http://127.0.0.1:8078. It listens on loopback only, with no authentication, and serves only the `.json` files under
   the paths it's given.
 - The default suite needs no network beyond dependency resolution: the MCP fixture, Bedrock (its OpenAI-compatible

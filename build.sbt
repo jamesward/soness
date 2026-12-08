@@ -61,6 +61,8 @@ Test / mainClass := None
 Test / run / mainClass := Some("com.jamesward.zio_evals.inspector.TrajectoryInspector")
 // (`runMain`: the thin client's `Test/run` forked without a source dependency's classes)
 addCommandAlias("inspector", "Test/runMain com.jamesward.zio_evals.inspector.TrajectoryInspector target/trajectories target/evals/logs")
+// its paths, and the files it names, relative to the build
+Test / run / javaOptions += s"-Dzio_evals.inspector.base=${baseDirectory.value}"
 
 // The subprocess specs launch soness's Main on the runtime classpath, and test fixtures (the stdio MCP server
 // standing in for IntelliJ IDEA's) on the test classpath.

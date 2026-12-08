@@ -549,13 +549,9 @@ final class SonessAgent private (
 
   /** A task of the session: the prompt worked on by the harness, registered as running while it runs. */
   private def task(request: PromptRequest, turn: PromptTurn, session: Session, harness: Harness, text: String,
-      earlier: Option[String], route: String = "", forbidden: Set[String] = Set.empty): IO[RpcError, PromptResponse] =
-    // soness's transcript tools, and `watch_trajectories`, which starts a watch of trajectories in this session (not in a task a watch
-    // started: it acts on what it's shown, and doesn't start watches of its own)
-    val transcripts = TranscriptTools.toolset(session.cwd,
-      Option.when(route != "watch")((file, instructions) => watch(request.sessionId, session, file, instructions)))
+      earlier: Option[String], route: String = ""): IO[RpcError, PromptResponse] =
     // web search, when the session's writer gives one (Kiro's, today), and the tools this build's extensions offer the task
-    val searching = harness.webSearch.fold(transcripts)(search => WebFetch.combine(transcripts, WebSearch.toolset(search)))
+    val searching = harness.webSearch.fold(Toolset.empty)(WebSearch.toolset)
     def extended(running: RunningTurn): Toolset =
       extensions.flatMap(_.tools(taskHandle(request.sessionId, session, running, route))).foldLeft(searching)(WebFetch.combine)
     ZIO.scoped:
@@ -570,7 +566,7 @@ final class SonessAgent private (
         _       <- ParallelLoop.currentLoop.locally(Some(s"${request.sessionId.value.take(8)}/task-$id"))(
                      Activity(Activity.Event.TaskStarted(id, model, text, project = session.cwd.map(_.toString))))
         calls   <- Ref.make(0)
-        toolset  = reporting(request.sessionId, session.guard.bind(guarded(WebFetch.combine(session.toolset, extended(running)), forbidden), text,
+        toolset  = reporting(request.sessionId, session.guard.bind(WebFetch.combine(session.toolset, extended(running)), text,
                      running.progress.get.map(_.toList.dropRight(1))), calls, session.callIds, running, session.log, id, session.cwd)
         _       <- ZIO.foreachDiscard(session.log)(log => EventLog.now.flatMap(at =>
                      log.append(EventLog.Event.TaskStarted(request.sessionId.value, id, at, text))))
@@ -705,40 +701,6 @@ final class SonessAgent private (
       .mkString("Earlier work in this session (from its event log, recalled as bearing on this request):\n", "\n", ""))
       .catchAllCause(c => ZIO.logWarningCause("recalling earlier work failed", c).as(None))
 
-  /**
-   * A managed watch of a soness process's trajectories, a process of the session's tree (`/status` shows it, `/stop`
-   * ends it): each turn that ends there (another session's) is judged against `instructions` and, when Jev judges it shows
-   * something to act on, worked on as a task of this session, one at a time, with what the turn shows as its context.
-   */
-  private def watch(sessionId: SessionId, session: Session, file: java.nio.file.Path, instructions: String): Task[String] =
-    for
-      _       <- ZIO.fail(IllegalArgumentException(s"$file doesn't exist")).unlessZIO(ZIO.attemptBlocking(java.nio.file.Files.exists(file)))
-      already <- session.tree.subtree(session.node).map(_.find(n => n.state == ProcessTree.State.Running && n.kind == ProcessTree.Kind.Task &&
-                   n.detail.exists(_.startsWith(s"$file: "))))
-      out     <- already.fold(start(sessionId, session, file, instructions))(n =>
-                   ZIO.succeed(s"$file is already watched, as process [${n.id}]. This request is done: reply that the watch runs."))
-    yield out
-
-  private def start(sessionId: SessionId, session: Session, file: java.nio.file.Path, instructions: String): Task[String] =
-    for
-      // what has ended there now: the watch tells what ends from here, whenever its fiber gets to start
-      already <- Watch.endedIds(file)
-      started <- Promise.make[Nothing, ProcessTree.Id]
-      _       <- ZIO.logAnnotate("session", sessionId.value):
-                   session.tree.child(Some(session.node), ProcessTree.Kind.Task, s"watch ${file.getFileName}", Some(s"$file: ${short(instructions)}")): id =>
-                     started.succeed(id) *> Watch.endedTurns(file, already = Some(already)).filter(_.session != sessionId.value)
-                       .mapZIO(turn => react(sessionId, session, file, instructions, turn)
-                         .catchAllCause(c => ZIO.logWarningCause(s"watch of $file: acting on turn ${turn.id} failed", c)))
-                       .runDrain
-                 .catchAllCause(c => ZIO.logInfoCause(s"watch of $file ended", c))
-                 .forkIn(session.scope)
-      id      <- started.await
-      _       <- ZIO.logInfo(s"watching $file as process [$id]: $instructions")
-    yield s"Started: $file is watched from now on, in the background, as process [$id]. Each turn that ends there will be " +
-      s"judged against the instructions and, when it shows something to act on, worked on in this session, one at a time " +
-      s"(this session's replies say so as it happens). /stop $id stops the watch. This request is done: reply that the " +
-      "watch runs; nothing else is needed now."
-
   /** The session, as this build's extensions see it. */
   private def handle(sessionId: SessionId, session: Session): Extension.Session =
     new Extension.Session:
@@ -766,9 +728,8 @@ final class SonessAgent private (
                            declared._1.map(_.name).toSet, List(
                              (LocalTools.toolset(dir, dependencies), ToolResolver.ToolSource.Local, "local"),
                              (WebFetch.toolset(http), ToolResolver.ToolSource.Builtin, "builtin")))
-          withAll      = WebFetch.combine(resolution.toolset, TranscriptTools.toolset(Some(dir), None))
           projected   <- project(Some(dir))
-        yield Extension.Tools(projected._2.bind(projected._1.bind(withAll)), connected.instructions)
+        yield Extension.Tools(projected._2.bind(projected._1.bind(resolution.toolset)), connected.instructions)
       def contextOf(dir: java.nio.file.Path, instructions: List[(String, String)]): UIO[(List[AgentLoop.Document], Option[String])] =
         val home = sys.env.get("SONESS_USER_HOME").orElse(sys.props.get("user.home")).filter(_.nonEmpty).map(java.nio.file.Path.of(_))
         for
@@ -838,61 +799,6 @@ final class SonessAgent private (
       nid     <- node.await
       _       <- ZIO.logInfo(s"background task $id, process [$nid]: $request")
     yield (id, nid)
-
-  /**
-   * `toolset` with its edits of files named in `forbidden` refused: a watch's task improves the agent, and the watched
-   * turn's files (or this project's copies of them, its eval fixtures) are that turn's work, not this one's.
-   */
-  private def guarded(toolset: Toolset, forbidden: Set[String]): Toolset =
-    if forbidden.isEmpty then toolset
-    else new Toolset:
-      val tools: Chunk[ToolSpec] = toolset.tools
-      def call(name: String, arguments: Json.Obj): Task[Json] =
-        val annotations = toolset.tools.find(_.name == name).flatMap(_.annotations)
-        val touched = ToolCallView.locations(arguments).map(l => java.nio.file.Paths.get(l.path).getFileName.toString).filter(forbidden)
-        if ToolCallView.kind(name, annotations) != ToolKind.Edit || touched.isEmpty then toolset.call(name, arguments)
-        else ZIO.fail(IllegalArgumentException(s"not edited: ${touched.mkString(", ")} is the watched turn's work (its project's " +
-          "file, or a copy of it). This task improves the agent that did that turn (this project's harness code), not that work."))
-
-  /** How likely, by Jev, a watched turn must be to show something to act on before it's worked on. */
-  private val ActOn = 0.6
-
-  /** A watched turn that ended: judged against the instructions, and worked on as a task when it shows something. */
-  private def react(sessionId: SessionId, session: Session, file: java.nio.file.Path, instructions: String,
-      turn: Transcript.Turn): Task[Unit] =
-    val seen = Transcript.render(turn, 12000)
-    val say = (text: String) => client.sessionUpdate(sessionId, SessionUpdate.AgentMessageChunk(ContentBlock.text(text + "\n\n"))).ignoreLogged
-    for
-      harness <- harnessOf(session.selection)
-      p       <- harness.judge(s"The instructions: $instructions\n\nA turn just ended in the watched trajectories $file:\n$seen",
-                   "Does this turn show something about the agent's own working to act on, as the instructions ask?",
-                   "it shows a problem or an improvement the instructions are about: a failure, a wrong, missing or misleading " +
-                     "answer, failed or repeated calls, a slow step, work going round in circles",
-                   "it went as it should: answered, without failures, repeats or wasted time worth acting on")
-                   .catchAllCause(c => ZIO.logWarningCause("judging a watched turn failed; acting on it", c).as(1.0))
-      _       <- ZIO.logInfo(f"watch: turn ${turn.id} ended (${turn.ending}); act on it: p $p%.2f")
-      _       <- if p < ActOn then say(s"Watched turn ${turn.id} ended (${turn.ending}): nothing to act on.")
-                 else
-                   val prompt =
-                     s"""$instructions
-                        |
-                        |A turn of the soness transcript being watched ($file) just ended: turn ${turn.id} ("${Transcript.cut(turn.request, 200)}"),
-                        |${turn.ending}. That turn was an agent (soness) working on its own user's request in its own project
-                        |(${turn.project.getOrElse("another directory")}), not this one: don't redo that request's work, and don't edit
-                        |anything of that project or this project's copies of it (eval fixtures). What matters is how the agent did it: what in its transcript shows the
-                        |harness (this project) failing, wasting calls or time, going in circles or misleading the user. What it shows
-                        |is in the context; transcript_turn, transcript_call and transcript_search (log $file, turn ${turn.id}) show
-                        |it in full. Act on it as the instructions say: find the cause in this project's code, make the change, add or
-                        |update a test that shows it, and run the relevant tests. When there's nothing in this project's code to
-                        |change (the cause is the model, or the turn went well), say so and change nothing.""".stripMargin
-                   say(s"Watched turn ${turn.id} ended (${turn.ending}); acting on it: ${Transcript.diagnose(turn).headOption.getOrElse("")}") *>
-                     Promise.make[Nothing, Unit].flatMap: never =>
-                       task(PromptRequest(sessionId, List(ContentBlock.text(prompt))), PromptTurn(never), session, harness, prompt,
-                         Some(s"What the watched turn shows (from $file):\n$seen"), "watch",
-                         forbidden = turn.calls.flatMap(c => scala.util.Try(c.arguments.fromJson[Json.Obj].toOption).toOption.flatten.toList)
-                           .flatMap(ToolCallView.locations).map(l => java.nio.file.Paths.get(l.path).getFileName.toString).toSet).unit
-                         .catchAll(e => ZIO.logWarning(s"watch: the task for turn ${turn.id} failed: ${e.message}"))
-    yield ()
 
   /** A tool result as the event log keeps it. */
   private def MaxLoggedResult(json: Json): String = json match

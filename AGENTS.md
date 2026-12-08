@@ -77,10 +77,11 @@ facts and exceptions.
   IntelliJ, `args` in `~/.jetbrains/acp.json`): every ACP message, tool call and Bedrock/Jev exchange, in full, in
   `target/logs/soness-dev-<date-time>.log` (`SONESS_LOG_FILE` names the file instead, as the evals' `SONESS_EVAL_LOG`
   does), and each task as an ATIF trajectory in `target/trajectories/soness-dev-<date-time>/`
-  (`trajectory.Trajectories`; `SONESS_TRAJECTORIES` names the directory instead). The transcript tools,
-  `watch_trajectories` (`Watch`), self-improvement's and `GoalRun`'s evidence read the trajectories (`TrajectoryView`,
-  main code: lenient typed models of what soness writes, so production needs no ATIF library); an eval run's
-  (`SONESS_EVAL_LOG`) are in the directory of the log's name without `.log` (`AcpSubprocess.debugEnv`). Being ported:
+  (`trajectory.Trajectories`; `SONESS_TRAJECTORIES` names the directory instead). The transcript tools and
+  `watch_trajectories` are the development build's too (`dev.Transcripts`, an `Extension` for sessions on a soness
+  clone; `TranscriptTools`, `Watch` and `TrajectoryView` in `dev/`), as are self-improvement's and `GoalRun`'s
+  evidence; production soness has no transcript tools. An eval run's trajectories (`SONESS_EVAL_LOG`) are in the
+  directory of the log's name without `.log` (`AcpSubprocess.debugEnv`). Being ported:
   the Python scripts (to Scala test code), then the debug log goes. `TrajectoriesSpec` checks the recording.
 - Production code tells what happens through `Activity` (task start and end, tool calls, model exchanges with their
   requests and responses, ACP messages); the development build's `Trajectories.layer` records it as ATIF, with what

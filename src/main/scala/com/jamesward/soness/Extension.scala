@@ -52,7 +52,7 @@ object Extension:
     /** Runs `zio` in the background for the session's life. */
     def fork(zio: UIO[Any]): UIO[Unit]
     /**
-     * The tools of a directory (its `.mcp.json` servers, soness's local tools on it, web fetch, transcript reading),
+     * The tools of a directory (its `.mcp.json` servers, soness's local tools on it, web fetch),
      * sharing its coordinator with every session there, and its servers' instructions.
      */
     def toolsIn(dir: Path): ZIO[Scope, Throwable, Tools]
@@ -69,7 +69,7 @@ object Extension:
   /** A task of the session, as an extension sees it while offering it tools. */
   trait Task:
     def session: Session
-    /** How it came to be: `""` for a prompt, `watch`, `new`, `after:N`, `steer:N`. */
+    /** How it came to be: `""` for a prompt, `new`, `after:N`, `steer:N`. */
     def route: String
     /**
      * Starts `work` as a task of the session in the background, taking this task's place: routed to like any running

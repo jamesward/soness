@@ -67,7 +67,7 @@ object WatchAgentSpec extends ZIOSpecDefault:
       parent  <- ZIO.scope
       pipe    <- Transport.pipe
       catalog  = HarnessCatalog.make(List("m" -> Watcher(log.toString, seen, act)), "m").toOption.get
-      _       <- AcpAgent.serve(pipe._1)(client => SonessAgent.make(client, http, catalog, parent)).forkScoped
+      _       <- AcpAgent.serve(pipe._1)(client => SonessAgent.make(client, http, catalog, parent, List(dev.Transcripts(_ => true)))).forkScoped
       agent   <- AcpClient.connect(pipe._2, Updates(updates))
       _       <- agent.initialize(InitializeRequest(ProtocolVersion.V1, ClientCapabilities()))
       session <- agent.newSession(NewSessionRequest(dir.toString, Nil)).map(_.sessionId)

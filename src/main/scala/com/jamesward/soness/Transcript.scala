@@ -8,7 +8,7 @@ import java.time.Instant
 /**
  * What a turn of soness did: its request, tool calls with arguments, results and times, Jev and LLM exchanges, course
  * corrections and warnings, its answer and metrics; recorded as the turn runs (the session's shared state), or read
- * back from its trajectory ([[TrajectoryView]]); and a diagnosis of it: what failed, repeated, ran slow or went round
+ * back from its trajectory (the development build's `TrajectoryView`); and a diagnosis of it: what failed, repeated, ran slow or went round
  * in circles.
  */
 object Transcript:

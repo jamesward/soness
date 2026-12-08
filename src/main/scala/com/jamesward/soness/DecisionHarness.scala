@@ -119,7 +119,7 @@ object DecisionHarness:
   val SkillFloor = 1500
 
   /** Tools that only show the user something (an IDE's editor), doing no work for a loop working on its own. */
-  val ShowsUser: Set[String] = Set("open_file_in_editor", "watch_trajectories")
+  val ShowsUser: Set[String] = Set("open_file_in_editor")
 
   /** How a turn ended, as reported in its metrics. */
   def ending(ending: AgentLoop.Ending): String = ending match

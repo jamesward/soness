@@ -190,7 +190,9 @@ object GoalRun extends ZIOAppDefault:
       parent <- ZIO.scope
       pipe   <- Transport.pipe
       text   <- Ref.make(Map.empty[SessionId, StringBuilder])
-      _      <- AcpAgent.serve(pipe._1)(client => SonessAgent.make(client, http, catalog, parent)).forkScoped
+      _      <- AcpAgent.serve(pipe._1)(client => SonessAgent.make(client, http, catalog, parent,
+                  // the improvement rounds read the goal's trajectories with the transcript tools
+                  List(Transcripts()))).forkScoped
       agent  <- AcpClient.connect(pipe._2, Driver(text, allow))
       _      <- agent.initialize(InitializeRequest(ProtocolVersion.V1)).mapError(e => RuntimeException(e.message))
     yield (agent, text)

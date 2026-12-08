@@ -1,4 +1,6 @@
-package com.jamesward.soness
+package com.jamesward.soness.dev
+
+import com.jamesward.soness.*
 
 import zio.*
 import zio.stream.ZStream

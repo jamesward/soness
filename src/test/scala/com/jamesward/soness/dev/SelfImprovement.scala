@@ -31,8 +31,7 @@ final class SelfImprovement(steps: Path => Improve.Steps = root => Improve.Local
     yield ()
 
   override def tools(task: Extension.Task): Option[Toolset] =
-    // not in a watch's own tasks: they act on what they're shown
-    task.session.cwd.filter(r => task.route != "watch" && Observer.isSoness(r)).map: root =>
+    task.session.cwd.filter(Observer.isSoness).map: root =>
       new Toolset:
         val tools: Chunk[ToolSpec] = Chunk(SelfImprovement.Tool)
         def call(name: String, arguments: Json.Obj): zio.Task[Json] =
@@ -189,7 +188,9 @@ final class SelfImprovement(steps: Path => Improve.Steps = root => Improve.Local
       (skills, known) <- session.contextOf(round.project, Nil)
       harness         <- session.harness
       context          = (findings.toList ++ known.toList).reduceOption(_ + "\n\n" + _)
-      result          <- bg.loop(s"round-${round.round}")(harness.run(round.prompt, bg.reported(session.toolset), skills, context,
+      // the transcript tools, for the evidence's trajectories (its request names them)
+      tools            = WebFetch.combine(session.toolset, TranscriptTools.toolset(Some(round.project), None))
+      result          <- bg.loop(s"round-${round.round}")(harness.run(round.prompt, bg.reported(tools), skills, context,
                            bg.steering))
     yield result
 
@@ -279,4 +280,4 @@ object SelfImprovement:
 object Main extends ZIOAppDefault:
   override val bootstrap = Debugging.fromArgs("soness-dev")
   override def gracefulShutdownTimeout: Duration = 10.seconds
-  def run = Soness.serve(List(SelfImprovement())).catchSome { case _: String => exit(ExitCode.failure) }
+  def run = Soness.serve(List(SelfImprovement(), Transcripts())).catchSome { case _: String => exit(ExitCode.failure) }

@@ -1,6 +1,7 @@
 package com.jamesward.soness
 
 import com.jamesward.soness.Activity.Event.*
+import com.jamesward.soness.dev.{TrajectoryView, Watch}
 import com.jamesward.soness.trajectory.Trajectories
 import zio.*
 import zio.json.ast.Json

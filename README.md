@@ -279,20 +279,20 @@ carry `session=<id>`. Debug logs contain prompts, tool data and model output, so
   tool of the same name wins; a client that advertises neither (IntelliJ IDEA's) is offered neither.
 - Work in parallel (see [Work](#work)) is reported as the turn's `plan`: reading, setup, the draft, each part and
   the integration, each `pending`, `in_progress` or `completed`, every entry sent each time one changes.
-- Watching a transcript: a request like "watch target/trajectories/soness-dev-… and improve soness from what you see"
-  starts a managed process (`watch_trajectories`) on a soness process's trajectories (another development build's
-  `--debug`; production soness reads them, `TrajectoryView`, but doesn't write them): the file system says when a
-  trajectory changes (nothing polls); each turn that ends there is diagnosed (failed calls, patches that applied nothing,
-  repeats, slow calls, course corrections, rewritten replies, where the time went), Jev judges whether it shows
-  something to act on, and if so the session works on it as a task of its own, one at a time, with the transcript
-  tools (`transcript_turns`, `transcript_turn`, `transcript_call`, `transcript_search`) to see it whole. Such a task
-  can't edit the watched turn's files (or copies of them). `/status` shows the watch; `/stop <id>` ends it.
 - Self-improvement, in the development build only (`Test / stage`, `bin/soness-dev`; see AGENTS.md), on soness's own
   project (a clone whose git remote is github.com/jamesward/soness or /jevness):
   - the observer, a process of each session's tree (`/status` shows it, `/stop` ends it), reads the session's own turns
     as they end (every task publishes its turn, calls and results included, in the session's shared state). The
     decision model judges each; for one that shows something soness could do better, a read-only analysis looks into
     the code for the cause and records a finding in `.soness/findings.jsonl`. `SONESS_OBSERVER=false` turns it off;
+  - transcripts (`dev.Transcripts`): each task gets the transcript tools (`transcript_turns`, `transcript_turn`,
+    `transcript_call`, `transcript_search`) on soness's trajectories, and `watch_trajectories`: a request like "watch
+    target/trajectories/soness-dev-… and improve soness from what you see" starts a managed process on another
+    process's trajectories. The file system says when a trajectory changes (nothing polls); each turn that ends there
+    is diagnosed (failed calls, patches that applied nothing, repeats, slow calls, course corrections, rewritten
+    replies, where the time went), Jev judges whether it shows something to act on, and if so the session works on it
+    as a background task, one at a time, with the transcript tools to see it whole. Such a task can't edit the watched
+    turn's files (or copies of them). `/status` shows the watch; `/stop <id>` ends it;
   - self-improvement, by itself: each finding starts a task of the session that runs in the background on the
     findings no run has taken yet, with this process's trajectories as evidence. Each round edits the project's own files
     (and, where the cause is theirs, its source dependencies') with the session's tools, and is judged by gates (a

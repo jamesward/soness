@@ -24,7 +24,8 @@ facts and exceptions.
   for off): `../zio-acp`, `../zio-bedrock`, `../zio-http-mcp`, `../zio-decisions`, `../zio-evals`. Its dependency in
   `build.sbt` then comes from that source, in the same configuration (zio-evals in Test only); editing the file
   reloads the build at the next command, and `localDeps` shows what it replaces. After switching, delete
-  `target/out/jvm/scala-3.10.1/zio-*` if a sibling's classes show as `Not found`.
+  `target/out/jvm/scala-3.10.1/zio-*` if a sibling's classes show as `Not found`. The branch
+  `atif-trajectories` needs zio-evals from source (its `atif` and inspector aren't released yet).
 - `src/test/scala/com/jamesward/zio_decisions/typesafe/FakeJev.scala` (and `JevDecisionEvalSpec`) are in
   zio-decisions' `typesafe` package because `FakeJev` is a `TypeSafe.Transport`, which with its wire types is
   package-private there.

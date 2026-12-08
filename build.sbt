@@ -59,7 +59,7 @@ Test / mainClass := None
 // The trajectory inspector (zio-evals') is Test's app, on the development build's trajectories (`Trajectories`) and the
 // evals' (beside their logs, `AcpSubprocess.debugEnv`): `./sbta inspector`
 Test / run / mainClass := Some("com.jamesward.zio_evals.inspector.TrajectoryInspector")
-// (`runMain`: the thin client's `Test/run` forks without the source dependencies' classes under `-Dlocal`)
+// (`runMain`: the thin client's `Test/run` forked without a source dependency's classes)
 addCommandAlias("inspector", "Test/runMain com.jamesward.zio_evals.inspector.TrajectoryInspector target/trajectories target/evals/logs")
 
 // The subprocess specs launch soness's Main on the runtime classpath, and test fixtures (the stdio MCP server

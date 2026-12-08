@@ -8,8 +8,8 @@ import zio.json.ast.Json
 import java.nio.file.Path
 
 /**
- * Tools on soness's own transcripts (the trajectories the development build records with `--debug`, a task a file in
- * a process's directory under its build's `target/trajectories`), so a session can see what another did: the turns
+ * Tools on soness's own transcripts (the trajectories the development build records with `--debug`, a session a file
+ * in its build's `target/trajectories`), so a session can see what another did: the turns
  * there, one turn's diagnosis and timeline, one call's arguments and result whole, and a search of the steps. Read-only.
  * And `watch_trajectories`, which starts a managed process that sends the turns there, as they end, through the
  * harness ([[SonessAgent]] supplies what it does).
@@ -25,7 +25,7 @@ object TranscriptTools:
 
   private val readOnly = Some(Json.Obj("readOnlyHint" -> Json.Bool(true)))
   private val path = ("path", "string",
-    "A soness process's trajectories directory (target/trajectories/<process>), or one task's trajectory file")
+    "soness's trajectories directory (target/trajectories), or one session's trajectory file (target/trajectories/<date-time>-<session8>.json)")
 
   val Turns = ToolSpec("transcript_turns", "Lists the turns in soness trajectories: each turn's id (session/task), request, " +
     "ending, time, calls and failed calls, newest last.", schema(List("path"), path), None, readOnly)
@@ -41,11 +41,11 @@ object TranscriptTools:
     schema(List("path", "pattern"), path, ("pattern", "string", "The regular expression (Java syntax)"),
       ("turn", "string", "Only this turn's session")), None, readOnly)
 
-  val WatchTrajectories = ToolSpec("watch_trajectories", "Starts watching a soness process's trajectories (the directory its " +
-    "--debug writes under its build's target/trajectories): a managed process that, each time a turn there ends, has " +
+  val WatchTrajectories = ToolSpec("watch_trajectories", "Starts watching soness trajectories (target/trajectories, where " +
+    "--debug writes a file a session, or one session's file): a managed process that, each time a turn there ends, has " +
     "that turn judged against the instructions and, when it shows something to act on, works on it as a task of this " +
     "session (with the transcript tools). It returns at once and runs until stopped (/stop with its id, or a request to " +
-    "stop watching). For requests like \"watch target/trajectories/soness-dev-… and improve soness from what you see\".",
+    "stop watching). For requests like \"watch target/trajectories and improve soness from what you see\".",
     schema(List("path", "instructions"), path, ("instructions", "string", "What to do with what's seen, in the user's words")),
     None)
 

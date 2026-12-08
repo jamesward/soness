@@ -118,7 +118,7 @@ final class SelfImprovement(steps: Path => Improve.Steps = root => Improve.Local
       taken <- auto.get.map(_.get(root).fold(0)(_.taken))
       fresh  = all.drop(taken)
       _     <- auto.update(m => m.updatedWith(root)(_.map(_.copy(taken = all.size))))
-      o      = SelfImprovement.autoOptions(com.jamesward.soness.trajectory.Trajectories.current)
+      o      = SelfImprovement.autoOptions(com.jamesward.soness.trajectory.Trajectories.fileOf(session.id))
       _     <- if fresh.isEmpty then finished
                else session.background(s"${Improve.Name}: from ${fresh.size} new finding(s) of the observer", SelfImprovement.Label)(bg =>
                       SelfImprovement.exclusive(root)(rounds(session, root, o, bg, Some(fresh), chatty = false)).ensuring(finished))
@@ -219,12 +219,12 @@ object SelfImprovement:
 
   /**
    * An automatic run's options: `SONESS_SELF_IMPROVE_ROUNDS` rounds (default 1), gated on the quick eval only with
-   * `SONESS_SELF_IMPROVE_EVAL=true` (it's paid and takes about 15 minutes a round), with `trajectories` (this
-   * process's) as evidence.
+   * `SONESS_SELF_IMPROVE_EVAL=true` (it's paid and takes about 15 minutes a round), with `trajectories` (the
+   * session's) as evidence.
    */
   def autoOptions(trajectories: Option[Path]): Improve.Options =
     def env(k: String) = sys.env.get(k).map(_.trim.toLowerCase).filter(_.nonEmpty)
-    Improve.Options(trajectories.filter(java.nio.file.Files.isDirectory(_)),
+    Improve.Options(trajectories.filter(java.nio.file.Files.exists(_)),
       env("SONESS_SELF_IMPROVE_ROUNDS").flatMap(_.toIntOption).filter(n => n >= 1 && n <= 20).getOrElse(1),
       eval = env("SONESS_SELF_IMPROVE_EVAL").contains("true"), baseline = None)
 

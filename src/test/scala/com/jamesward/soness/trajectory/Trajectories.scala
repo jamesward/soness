@@ -2,21 +2,21 @@ package com.jamesward.soness.trajectory
 
 import com.jamesward.soness.Activity
 import com.jamesward.soness.dev.Debugging
-import com.jamesward.soness.trajectory.Recording.{Key, State}
+import com.jamesward.soness.trajectory.Recording.State
 import com.jamesward.zio_decisions.orchestration.ParallelLoop
 import com.jamesward.zio_evals.TrajectoryFiles
 import zio.*
 
 import java.nio.file.Path
-import java.time.Instant
+import java.time.{Instant, ZoneId}
+import java.time.temporal.ChronoUnit
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * A soness process's activity recorded as ATIF trajectories, a file each, in a directory of the process's own: each
- * task's (`<session8>-task-N.json`), each session's events outside its tasks (`<session8>-session.json`), and the
- * process's (`process-<pid>.json`, with the ACP messages: processes sharing a directory, `SONESS_TRAJECTORIES`, keep
- * theirs apart). A file is rewritten as its trajectory changes (at most every
- * [[FlushEvery]], and when its task ends), whole, so it can be read while the process runs.
+ * A soness process's sessions recorded as ATIF trajectories, a file a session (`<date-time>-<session8>.json`, when it
+ * started, in local time), its tasks embedded in it: every process's in one directory. A file is rewritten whole as its
+ * session goes on (at most every [[FlushEvery]], and when a task ends), so it can be read while the process runs.
+ * What belongs to no session is only in the debug log.
  */
 object Trajectories:
 
@@ -25,27 +25,22 @@ object Trajectories:
   /** Where the development build's processes write theirs: `target/trajectories` next to `target/logs`. */
   lazy val root: Path = Debugging.logsDir.resolveSibling("trajectories")
 
-  /**
-   * The directory of a process named `name`: `SONESS_TRAJECTORIES` when it's set (the evals collect every run's under
-   * one), else one named for the process and when it started in [[root]].
-   */
-  def directory(name: String): Path =
-    sys.env.get("SONESS_TRAJECTORIES").filter(_.trim.nonEmpty).map(Path.of(_).toAbsolutePath).getOrElse:
-      val at = java.time.LocalDateTime.now.truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString.replace(':', '-')
-      root.resolve(s"$name-$at")
+  /** Where they're written: `SONESS_TRAJECTORIES` when it's set (an eval run collects its own), else [[root]]. */
+  def directory: Path =
+    sys.env.get("SONESS_TRAJECTORIES").filter(_.trim.nonEmpty).map(Path.of(_).toAbsolutePath).getOrElse(root)
 
-  def fileName(key: Key): String = key match
-    case Key.Process          => s"process-${ProcessHandle.current.pid}.json"
-    case Key.Session(s)       => s"${s.take(8)}-session.json"
-    case Key.Task(s, task)    => s"${s.take(8)}-task-$task.json"
+  /** A session's file, named for when it started (in local time) and its id's first 8 characters. */
+  def fileName(session: String, startedAt: Instant): String =
+    val at = startedAt.atZone(ZoneId.systemDefault).toLocalDateTime.truncatedTo(ChronoUnit.SECONDS).toString.replace(':', '-')
+    s"$at-${session.take(8)}.json"
 
-  private val currentDir = AtomicReference(Option.empty[Path])
+  private val currentRecorder = AtomicReference(Option.empty[Recorder])
 
-  /** This process's trajectories, once [[layer]] has set them up: what self-improvement takes as evidence of its work. */
-  def current: Option[Path] = currentDir.get
+  /** A session of this process's trajectory file, once [[layer]] records them: the evidence of the session's work. */
+  def fileOf(session: String): Option[Path] = currentRecorder.get.flatMap(_.fileOf(session))
 
-  /** The recorder: the recording so far, and the trajectories changed since they were last written. */
-  final case class Recorder(dir: Path, state: AtomicReference[(State, Set[Key])]) extends Activity.Recorder:
+  /** The recorder: the recording so far, and the sessions changed since they were last written. */
+  final case class Recorder(dir: Path, state: AtomicReference[(State, Set[String])]) extends Activity.Recorder:
 
     def record(context: Activity.Context, event: Activity.Event): UIO[Unit] =
       ZIO.succeed(now(context, event)) *> (event match
@@ -55,22 +50,27 @@ object Trajectories:
     /** Records at once (a logger can't wait). */
     def now(context: Activity.Context, event: Activity.Event): Unit =
       state.updateAndGet: (s, dirty) =>
-        val (next, key) = Recording.step(s, context, event)
-        (next, dirty + key)
+        val (next, session) = Recording.step(s, context, event)
+        (next, dirty ++ session)
       ()
 
     def recording: State = state.get._1
+
+    /** `session`'s file, once it's been seen. */
+    def fileOf(session: String): Option[Path] =
+      recording.sessions.get(session).map(o => dir.resolve(fileName(session, o.startedAt)))
 
     /** Writes the trajectories that changed; a write that fails is logged, and tried again with the next change. */
     def flush: UIO[Unit] = ZIO.suspendSucceed:
       // taken when the flush runs, not when it's built: the periodic flush is built once
       val (s, dirty) = state.getAndUpdate((s, _) => (s, Set.empty))
-      ZIO.foreachDiscard(dirty)(key => ZIO.foreachDiscard(Rendering.trajectory(s, key))(t => TrajectoryFiles.writeAtomically(dir.resolve(fileName(key)), t, indent = None)))
+      ZIO.foreachDiscard(dirty)(session => ZIO.foreachDiscard(Rendering.session(s, session))(t =>
+        TrajectoryFiles.writeAtomically(dir.resolve(fileName(session, s.sessions(session).startedAt)), t, indent = None)))
         .catchAllCause(c => ZIO.succeed(state.updateAndGet((s, d) => (s, d ++ dirty))) *>
           ZIO.logWarningCause(s"writing trajectories to $dir failed", c))
 
   object Recorder:
-    def make(dir: Path): Recorder = Recorder(dir, AtomicReference((State(), Set.empty[Key])))
+    def make(dir: Path): Recorder = Recorder(dir, AtomicReference((State(), Set.empty[String])))
 
   /** What soness logs at info level and above, as notes of the trajectory it's logged in (a course correction, a warning). */
   private def notes(recorder: Recorder): ZLogger[String, Unit] =
@@ -87,7 +87,7 @@ object Trajectories:
     ZLayer.scoped:
       val recorder = Recorder.make(dir)
       for
-        _ <- ZIO.succeed(currentDir.set(Some(dir)))
+        _ <- ZIO.succeed(currentRecorder.set(Some(recorder)))
         _ <- ZIO.addFinalizer(recorder.flush)
         _ <- recorder.flush.repeat(Schedule.spaced(FlushEvery)).forkScoped
         _ <- Activity.recorder.locallyScoped(Some(recorder))
@@ -95,5 +95,5 @@ object Trajectories:
         _ <- ZIO.logInfo(s"trajectories: $dir")
       yield ()
 
-  /** [[layer]] for a process named `name`, in its [[directory]]. */
-  def named(name: String): ZLayer[Any, Nothing, Unit] = ZLayer.suspend(layer(directory(name)))
+  /** [[layer]] in the [[directory]]. */
+  val default: ZLayer[Any, Nothing, Unit] = ZLayer.suspend(layer(directory))

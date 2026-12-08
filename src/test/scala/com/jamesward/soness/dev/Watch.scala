@@ -8,9 +8,9 @@ import zio.stream.ZStream
 import java.nio.file.{Files, Path, StandardWatchEventKinds, WatchEvent}
 
 /**
- * soness's trajectories being written, followed: the turns of the tasks at a path (a process's trajectory directory,
- * or one task's file) as they end. The file system says when a file changes, through a `WatchService`: nothing polls.
- * A trajectory is rewritten whole as its task goes on, and its task has ended once its root `extra.soness` says how.
+ * soness's trajectories being written, followed: the turns of the tasks at a path (the trajectories directory, or one
+ * session's file) as they end. The file system says when a file changes, through a `WatchService`: nothing polls.
+ * A session's trajectory is rewritten whole as it goes on, and a task in it has ended once its `extra.soness` says how.
  */
 object Watch:
 
@@ -46,4 +46,4 @@ object Watch:
   private def ended(path: Path): Task[List[Transcript.Turn]] =
     TrajectoryView.files(path).flatMap(fs => ZIO.foreach(fs)(f =>
       TrajectoryView.read(f).tapErrorCause(c => ZIO.logWarningCause(s"watch: reading $f failed", c)).option))
-      .map(_.flatten.filter(_.endedAt.isDefined))
+      .map(_.flatten.flatten.filter(_.endedAt.isDefined))

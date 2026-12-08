@@ -213,7 +213,7 @@ object GoalRun extends ZIOAppDefault:
     .map(_.flatten).catchAll(e => ZIO.logWarning(s"couldn't read the transcript: ${e.getMessage}").as(None))
 
   /** The goal, then the improvement rounds; every step's record in `out`. A summary of it all. */
-  def runWith(args: Args, catalog: HarnessCatalog, steps: Improve.Steps, log: Option[Path], out: Path,
+  def runWith(args: Args, catalog: HarnessCatalog, steps: Improve.Steps, trajectories: String => Option[Path], out: Path,
       read: (Option[Path], String) => UIO[Option[Transcript.Turn]] = transcript): ZIO[Client & Scope, Throwable, String] =
     def write(name: String, text: String) = ZIO.attemptBlocking { Files.createDirectories(out); Files.writeString(out.resolve(name), text, UTF_8) }
     for
@@ -222,6 +222,7 @@ object GoalRun extends ZIOAppDefault:
       goal          <- attempt(agent, text, args.project, args.goal)
       (session, answer, ending, metrics) = goal
       _             <- ZIO.sleep(1500.millis) // the trajectories written (`Trajectories.FlushEvery`)
+      log            = trajectories(session)
       turn          <- read(log, session)
       tel            = turn.map(telemetry(_, metrics))
       harness       <- ZIO.fromOption(catalog.harness(catalog.default)).orElseFail(IllegalStateException("no harness"))
@@ -279,7 +280,7 @@ object GoalRun extends ZIOAppDefault:
       catalog <- Soness.catalog.mapError(IllegalStateException(_))
       stamp   <- Clock.localDateTime.map(_.format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")))
       out      = args.soness.resolve("target").resolve("goal-runs").resolve(stamp)
-      _       <- runWith(args, catalog, Improve.Local(args.soness), com.jamesward.soness.trajectory.Trajectories.current, out)
+      _       <- runWith(args, catalog, Improve.Local(args.soness), com.jamesward.soness.trajectory.Trajectories.fileOf, out)
       _       <- Console.printLine(s"The run's record: $out")
     yield ()).provideSome[Scope & ZIOAppArgs](Soness.httpClient)
       .tapError(e => ZIO.logError(Option(e.getMessage).getOrElse(e.toString)))

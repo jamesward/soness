@@ -14,37 +14,41 @@ import java.time.Instant
 import scala.jdk.CollectionConverters.*
 
 /**
- * soness's ATIF trajectories (the development build's `--debug` records them, a task a file) read back as
- * [[Transcript.Turn]]s, with zio-evals' ATIF model and the `extra` soness writes ([[Rendering]]'s). A task's calls
- * are its own and its parts' (embedded subagents); its Jev and LLM exchanges, notes and metrics are in `extra`. A file
- * that isn't valid ATIF, or whose `extra` isn't what soness writes, fails to read: soness wrote it.
+ * soness's ATIF trajectories (the development build's `--debug` records them, a session a file, its tasks embedded)
+ * read back as [[Transcript.Turn]]s, a task each, with zio-evals' ATIF model and the `extra` soness writes
+ * ([[Rendering]]'s). A task's calls are its own and its parts' (its subagents); its Jev and LLM exchanges, notes and
+ * metrics are in `extra`. A file that isn't valid ATIF, or whose `extra` isn't what soness writes, fails to read:
+ * soness wrote it.
  */
 object TrajectoryView:
 
-  /** Whether `file` is a task's trajectory, by its name (`<session8>-task-N.json`). */
-  def isTask(file: Path): Boolean = file.getFileName.toString.matches("""[0-9a-f]{8}-task-\d+\.json""")
+  private val SessionFile = """\d{4}-\d\d-\d\dT\d\d-\d\d(?:-\d\d)?-([0-9a-f]{8})\.json""".r
 
-  /** The task trajectories at `path`: the file, or the ones under the directory (a process's, or their parent), oldest first. */
+  /** Whether `file` is a session's trajectory, by its name (`<date-time>-<session8>.json`). */
+  def isSession(file: Path): Boolean = SessionFile.matches(file.getFileName.toString)
+
+  /** The session trajectories at `path`: the file, or the ones under the directory (or a directory below it, an eval run's), oldest first. */
   def files(path: Path): zio.Task[List[Path]] =
     ZIO.attemptBlocking:
       if Files.isRegularFile(path) then List(path)
       else if !Files.isDirectory(path) then Nil
       else
         val walk = Files.walk(path, 2)
-        try walk.iterator.asScala.filter(p => Files.isRegularFile(p) && isTask(p)).toList finally walk.close()
+        try walk.iterator.asScala.filter(p => Files.isRegularFile(p) && isSession(p)).toList finally walk.close()
     .map(_.sortBy(p => Files.getLastModifiedTime(p).toMillis))
 
   def trajectory(file: Path): zio.Task[Trajectory] =
     ZIO.attemptBlocking(Files.readString(file, UTF_8)).flatMap(text =>
       ZIO.fromEither(Atif.decode(text)).mapError(e => IllegalArgumentException(s"$file isn't an ATIF trajectory: $e")))
 
-  /** A task's turn, from its trajectory file. */
-  def read(file: Path): zio.Task[Transcript.Turn] =
-    trajectory(file).flatMap(t => ZIO.fromEither(turn(t)).mapError(e => IllegalArgumentException(s"$file: $e")))
+  /** A session's turns (its tasks'), from its trajectory file, in the order they started. */
+  def read(file: Path): zio.Task[Vector[Transcript.Turn]] =
+    trajectory(file).flatMap(t => ZIO.fromEither(traverse(t.subagentTrajectories)(turn)).mapError(e => IllegalArgumentException(s"$file: $e")))
+      .map(_.toVector)
 
   /** Every task's turn at `path`. */
   def turns(path: Path): zio.Task[Vector[Transcript.Turn]] =
-    files(path).flatMap(ZIO.foreach(_)(read)).map(_.toVector)
+    files(path).flatMap(ZIO.foreach(_)(read)).map(_.flatten.toVector)
 
   private def extra[A: Schema](obj: Option[zio.json.ast.Json.Obj], what: String): Either[String, Option[A]] =
     obj.fold(Right(None))(o => AtifJson.fromObj[A](o).map(Some(_)).left.map(e => s"$what: $e"))
@@ -129,9 +133,13 @@ object TrajectoryView:
         answer = answer, metrics = soness.metrics, failure = soness.failure, project = soness.project,
       )
 
-  /** The steps (the task's and its parts') whose ATIF matches `regex`, each as `<trajectory> step N <time>: <step>`. */
+  /**
+   * The steps (the sessions', their tasks' and their parts') whose ATIF matches `regex`, each as
+   * `<trajectory> step N <time>: <step>`; `only`, those of the session whose id starts so.
+   */
   def search(path: Path, regex: java.util.regex.Pattern, only: Option[String], limit: Int = 50): zio.Task[List[String]] =
-    files(path).map(_.filter(f => only.forall(s => f.getFileName.toString.startsWith(s)))).flatMap(ZIO.foreach(_)(trajectory)).flatMap: ts =>
+    files(path).map(_.filter(f => only.forall(s => SessionFile.findFirstMatchIn(f.getFileName.toString).exists(m => s.startsWith(m.group(1))))))
+      .flatMap(ZIO.foreach(_)(trajectory)).flatMap: ts =>
       def steps(t: Trajectory): List[(String, Step)] =
         t.steps.toList.map(t.trajectoryId.fold("?")(_.value) -> _) ++ t.subagentTrajectories.flatMap(steps)
       ZIO.fromEither(traverse(ts.flatMap(steps))((id, s) => AtifJson.toJson(s).map(j => (id, s, j.toJson))))

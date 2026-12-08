@@ -203,8 +203,10 @@ log of its own, with everything the session sees, run the development build (`./
 `target/out/jvm/scala-3.10.1/soness/test-stage/bin/soness-dev`) with `--debug`: the log also goes to a file named for
 the process and when it started (`soness-dev-2026-10-19T16-30-36.log`) in the build's `target/logs/`
 (`~/.cache/soness/logs/` for one not run from its build), its path logged at startup; `SONESS_LOG_FILE` names the file
-instead. Each task is also recorded as an [ATIF](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md)
-trajectory in `target/trajectories/soness-dev-…/`, which `./sbta inspector` shows. Production soness has no
+instead. Each session is also recorded as an [ATIF](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md)
+trajectory, its tasks embedded, in `target/trajectories/<date-time>-<session8>.json` (one file a session, named for
+when it started), which `./sbta inspector` shows. What belongs to no session (startup, `initialize`, `session/list`)
+is only in the log. Production soness has no
 `--debug`. In IntelliJ IDEA's `~/.jetbrains/acp.json`:
 
 ```json
@@ -287,7 +289,7 @@ carry `session=<id>`. Debug logs contain prompts, tool data and model output, so
     the code for the cause and records a finding in `.soness/findings.jsonl`. `SONESS_OBSERVER=false` turns it off;
   - transcripts (`dev.Transcripts`): each task gets the transcript tools (`transcript_turns`, `transcript_turn`,
     `transcript_call`, `transcript_search`) on soness's trajectories, and `watch_trajectories`: a request like "watch
-    target/trajectories/soness-dev-… and improve soness from what you see" starts a managed process on another
+    target/trajectories and improve soness from what you see" starts a managed process on another
     process's trajectories. The file system says when a trajectory changes (nothing polls); each turn that ends there
     is diagnosed (failed calls, patches that applied nothing, repeats, slow calls, course corrections, rewritten
     replies, where the time went), Jev judges whether it shows something to act on, and if so the session works on it

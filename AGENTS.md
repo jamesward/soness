@@ -77,8 +77,10 @@ facts and exceptions.
   installs no recorder, so its `Activity` hooks do nothing. To see what a session does, run `soness-dev --debug` (in
   IntelliJ, `args` in `~/.jetbrains/acp.json`): every ACP message, tool call and Bedrock/Jev exchange, in full, in
   `target/logs/soness-dev-<date-time>.log` (`SONESS_LOG_FILE` names the file instead, as the evals' `SONESS_EVAL_LOG`
-  does), and each task as an ATIF trajectory in `target/trajectories/soness-dev-<date-time>/`
-  (`trajectory.Trajectories`; `SONESS_TRAJECTORIES` names the directory instead). The transcript tools and
+  does), and each session as an ATIF trajectory, its tasks embedded as subagents, in
+  `target/trajectories/<date-time>-<session8>.json`, rewritten as the session goes on (`trajectory.Trajectories`;
+  `SONESS_TRAJECTORIES` names the directory instead). What belongs to no session (startup, `initialize`,
+  `session/list`) is only in the debug log. The transcript tools and
   `watch_trajectories` are the development build's too (`dev.Transcripts`, an `Extension` for sessions on a soness
   clone; `TranscriptTools`, `Watch` and `TrajectoryView` in `dev/`), as are self-improvement's and `GoalRun`'s
   evidence; production soness has no transcript tools. An eval run's trajectories (`SONESS_EVAL_LOG`) are in the
@@ -86,7 +88,7 @@ facts and exceptions.
   the Python scripts (to Scala test code), then the debug log goes. `TrajectoriesSpec` checks the recording.
 - Production code tells what happens through `Activity` (task start and end, tool calls, model exchanges with their
   requests and responses, ACP messages); the development build's `Trajectories.layer` records it as ATIF, with what
-  ATIF has no field for in `extra` (each exchange whole, call and result times, turn metrics, the process's ACP
+  ATIF has no field for in `extra` (each exchange whole, call and result times, turn metrics, the session's ACP
   messages). A new kind of event is an `Activity.Event`, told where it happens.
 - To explore the trajectories in a browser (each task's prompt, outcome, time, steps, calls, tokens; every step, call
   and result with its timeline): `./sbta inspector` (zio-evals' `TrajectoryInspector` on `target/trajectories` and
@@ -179,7 +181,7 @@ agents do, through `idea stdioMcpServer` with `IJ_MCP_SERVER_PORT` and `IJ_MCP_S
   [--rounds <n>] [--no-improve] [--eval] [--allow] <goal…>`. soness runs in that process (its ACP agent driven in
   memory: soness's own file tools and the project's `.mcp.json` servers; permission requests refused unless
   `--allow`) and works on the goal in the project (default: the current directory). The goal's turn is read back
-  from the run's trajectories (`target/trajectories/soness-goal-…`) with its telemetry (wall, decision-model and LLM requests,
+  from the goal session's trajectory (in `target/trajectories`) with its telemetry (wall, decision-model and LLM requests,
   time and tokens, tool time, how much ran at once, failures, repeats), and the decision model judges whether the
   goal was done. Then each round prompts soness on this project (and its source dependencies) to make the one change
   that best serves, in order: the goal accomplished, alignment with DESIGN.md, token efficiency, time efficiency;

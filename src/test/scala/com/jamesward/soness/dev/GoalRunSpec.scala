@@ -87,7 +87,7 @@ object GoalRunSpec extends ZIOSpecDefault:
                      calls = Vector(call("c1", "read_file", 0, 1000), call("c2", "read_file", 2000, 1000)))
         args     = GoalRun.Args("fix the checkout bug", project, soness, 2, improve = true, eval = false, allow = false)
         out      = root.resolve("record")
-        summary <- GoalRun.runWith(args, catalog, Recorded(root.resolve("improve"), made), None, out,
+        summary <- GoalRun.runWith(args, catalog, Recorded(root.resolve("improve"), made), _ => None, out,
                      (_, s) => sessions.update(_ :+ s).as(Some(turn)))
         prompts <- asked.get
         steps   <- made.get
@@ -124,7 +124,7 @@ object GoalRunSpec extends ZIOSpecDefault:
         made    <- Ref.make(Vector.empty[String])
         args     = GoalRun.Args("change a", soness, soness, 1, improve = true, eval = false, allow = false)
         out      = soness.resolve("target/goal-runs/r")
-        _       <- GoalRun.runWith(args, catalog, Recorded(soness.resolve("target/improve"), made), None, out, (_, _) => ZIO.none)
+        _       <- GoalRun.runWith(args, catalog, Recorded(soness.resolve("target/improve"), made), _ => None, out, (_, _) => ZIO.none)
         rounds  <- seen.get
         now     <- ZIO.attemptBlocking(Files.readString(soness.resolve("src/main/A.scala"), UTF_8))
         patch   <- ZIO.attemptBlocking(Files.readString(out.resolve("goal.patch"), UTF_8))
@@ -145,7 +145,7 @@ object GoalRunSpec extends ZIOSpecDefault:
         made    <- Ref.make(Vector.empty[String])
         catalog  = HarnessCatalog.make(List("m" -> Recording(asked)), "m").toOption.get
         args     = GoalRun.Args("say hello", root, root, 1, improve = false, eval = false, allow = false)
-        summary <- GoalRun.runWith(args, catalog, Recorded(root.resolve("improve"), made), None, root.resolve("record"), (_, _) => ZIO.none)
+        summary <- GoalRun.runWith(args, catalog, Recorded(root.resolve("improve"), made), _ => None, root.resolve("record"), (_, _) => ZIO.none)
         prompts <- asked.get
         steps   <- made.get
       yield assertTrue(prompts == Vector("say hello"), steps.isEmpty, summary.contains("did: say hello"),

@@ -66,7 +66,7 @@ object Debugging:
           ZIO.succeed(currentFile.set(Some(path))) *>
           ZIO.foreachDiscard(List(console, file))(_.flatMap(logger => ZIO.withLoggerScoped(Logging.withoutNoise(logger))))
       // said once the loggers are in place: before, ZIO's default logger would write it to stdout, the protocol's
-      loggers >+> ZLayer.fromZIO(ZIO.logInfo(s"debug log: $path")) >+> Trajectories.named(name)
+      loggers >+> ZLayer.fromZIO(ZIO.logInfo(s"debug log: $path")) >+> Trajectories.default
 
   /** The loggers for the process's arguments; bad arguments are reported on stderr and end the process. */
   def fromArgs(name: String): ZLayer[ZIOAppArgs, Nothing, Unit] =

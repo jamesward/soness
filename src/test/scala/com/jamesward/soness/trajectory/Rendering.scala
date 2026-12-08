@@ -13,10 +13,11 @@ import zio.schema.annotation.fieldName
 import java.time.{Duration, Instant}
 
 /**
- * A [[Recording]] as ATIF trajectories: a task's is its request (the user step), then a step for each of its loop's
+ * A [[Recording]] as ATIF trajectories, one a session: its own steps (what happened in it outside its tasks), with each
+ * of its tasks embedded as a subagent. A task's is its request (the user step), then a step for each of its loop's
  * decisions (the exchanges with its models, the calls they chose and their results), and its answer; its parts are
- * embedded subagents. What ATIF has no field for is in `extra`: each exchange whole (request and response, for the
- * replays), the calls' and results' times, the turn's metrics, and the process's ACP messages.
+ * subagents of its own. What ATIF has no field for is in `extra`: each exchange whole (request and response, for the
+ * replays), the calls' and results' times, the turn's metrics, and the session's ACP messages.
  */
 object Rendering:
 
@@ -47,10 +48,11 @@ object Rendering:
 
   private def obj[A: Schema](a: A): Option[Json.Obj] = AtifJson.toObj(a).toOption
 
-  /** `key`'s trajectory, when it has anything. */
-  def trajectory(state: State, key: Key): Option[Trajectory] = key match
-    case k: Key.Task => state.tasks.get(k).map(task)
-    case Key.Process | _: Key.Session => state.outside.get(key).map(outside(key, _))
+  /** `session`'s trajectory, its tasks embedded in the order they started; none for a session not seen. */
+  def session(state: State, session: String): Option[Trajectory] =
+    state.sessions.get(session).map: o =>
+      val tasks = state.tasks.values.filter(_.session == session).toList.sortBy(_.task).map(task)
+      outside(session, o).copy(subagentTrajectories = tasks)
 
   private def task(t: Task): Trajectory =
     val id = s"${t.session.take(8)}/task-${t.task}"
@@ -66,14 +68,11 @@ object Rendering:
     root.copy(sessionId = Some(SessionId(t.session)), finalMetrics = t.end.flatMap(_.metrics).map(finalMetrics(_, root.steps.size)),
       subagentTrajectories = parts.toList)
 
-  private def outside(key: Key, o: Outside): Trajectory =
-    val (id, session) = key match
-      case Key.Session(s)          => (s"${s.take(8)}/session", Some(s))
-      case Key.Process | _: Key.Task => ("process", None)
-    val start = Step.System(1, Content(session.fold("soness started")(s => s"session $s")), Some(Timestamp(o.startedAt)))
+  private def outside(session: String, o: Outside): Trajectory =
+    val start = Step.System(1, Content(s"session $session"), Some(Timestamp(o.startedAt)))
     val acp = o.acp.map(m => AcpExtra(m.at.toString, m.peer, m.sent, m.message)).toList
-    trajectoryOf(id, None, start +: steps(o.loop.drafts, 2), Soness(session, acp = acp))
-      .copy(sessionId = session.map(SessionId(_)))
+    trajectoryOf(session.take(8), None, start +: steps(o.loop.drafts, 2), Soness(Some(session), acp = acp))
+      .copy(sessionId = Some(SessionId(session)))
 
   private def trajectoryOf(id: String, model: Option[String], steps: Vector[Step], soness: Soness): Trajectory =
     Trajectory(

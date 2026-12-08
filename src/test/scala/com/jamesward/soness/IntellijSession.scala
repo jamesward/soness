@@ -161,7 +161,7 @@ object IntellijSession:
       driver.both(first, second, project, afterCalls, timeout)
 
   /** soness launched and initialized as IntelliJ IDEA does it, for the life of the scope. */
-  /** `log`: a debug log of the driven soness (`--debug`, its file `SONESS_LOG_FILE`). */
+  /** `log`: a debug log of the driven soness (`--debug`, its file `SONESS_LOG_FILE`), and its trajectories ([[AcpSubprocess.debugEnv]]). */
   def driver(ide: Ide, log: Option[String] = None): ZIO[Scope, Throwable, Driver] =
     for
       skillRoot <- System.env("SONESS_IJ_SKILL_ROOT").someOrElseZIO:
@@ -169,7 +169,7 @@ object IntellijSession:
       templates <- ZStream.fromResource("intellij-idea-2026.2.3-ide-session.jsonl").via(ZPipeline.utf8Decode >>> ZPipeline.splitLines)
                      .filter(_.nonEmpty).runCollect
       // one model, as configured in IntelliJ: SONESS_BEDROCK_MODELS is cleared
-      peer      <- launch(Map("SONESS_BEDROCK_MODELS" -> "") ++ log.map("SONESS_LOG_FILE" -> _), log.toList.map(_ => "--debug"))
+      peer      <- launch(Map("SONESS_BEDROCK_MODELS" -> "") ++ AcpSubprocess.debugEnv(log), log.toList.map(_ => "--debug"))
       lines     <- intellijCapture
       _         <- peer.send(lines(0))
       _         <- peer.awaitResponse(1, 2.minutes)

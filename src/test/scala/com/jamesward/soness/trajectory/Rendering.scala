@@ -61,6 +61,7 @@ object Rendering:
     ending: Option[String] = None,
     failure: Option[String] = None,
     metrics: Option[Json.Obj] = None,
+    project: Option[String] = None,
     acp: List[AcpExtra] = Nil,
   ) derives Schema
 
@@ -84,7 +85,7 @@ object Rendering:
     val drafts = t.loop(None).drafts ++ failed
     val ending = t.end.flatMap(_.metrics).flatMap(_.get("ending")).flatMap(_.asString)
     val root = trajectoryOf(id, t.model, user +: steps(drafts, 2), Soness(Some(t.session), Some(t.task), t.label,
-      ending.orElse(t.end.map(_ => if failed.nonEmpty then "failed" else "ended")), t.end.flatMap(_.failure), t.end.flatMap(_.metrics)))
+      ending.orElse(t.end.map(_ => if failed.nonEmpty then "failed" else "ended")), t.end.flatMap(_.failure), t.end.flatMap(_.metrics), t.project))
     val parts = t.loops.collect { case (Some(name), loop) if loop.drafts.nonEmpty =>
       trajectoryOf(s"$id/$name", t.model, steps(loop.drafts, 1), Soness(Some(t.session), Some(t.task)))
     }

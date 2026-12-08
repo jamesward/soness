@@ -114,7 +114,7 @@ object TrajectoriesSpec extends ZIOSpecDefault:
           exchanges.filter(_.kind == "bedrock").exists(_.request.toJson.contains("customerId")),
           exchanges.filter(_.kind == "decision").forall(_.inputTokens.contains(10L)),
           trajectory.toOption.flatMap(_.finalMetrics).flatMap(_.extra).exists(_.toJson.contains("\"ending\":\"answered\"")),
-          files.exists(_.endsWith("-session.json")) || files.exists(_.endsWith("process.json")),
+          files.exists(_.endsWith("-session.json")) || files.exists(_.contains("process-")),
         )
     } @@ TestAspect.withLiveClock,
   ).provideSome[Scope](Client.default) @@ TestAspect.timeout(120.seconds)

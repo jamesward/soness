@@ -279,9 +279,10 @@ carry `session=<id>`. Debug logs contain prompts, tool data and model output, so
   tool of the same name wins; a client that advertises neither (IntelliJ IDEA's) is offered neither.
 - Work in parallel (see [Work](#work)) is reported as the turn's `plan`: reading, setup, the draft, each part and
   the integration, each `pending`, `in_progress` or `completed`, every entry sent each time one changes.
-- Watching a transcript: a request like "watch /tmp/soness.log and improve soness from what you see" starts a managed
-  process (`watch_log`) on a soness debug log (another soness's `--debug`): the file system says when the
-  log grows (nothing polls); each turn that ends there is diagnosed (failed calls, patches that applied nothing,
+- Watching a transcript: a request like "watch target/trajectories/soness-dev-… and improve soness from what you see"
+  starts a managed process (`watch_trajectories`) on a soness process's trajectories (another development build's
+  `--debug`; production soness reads them, `TrajectoryView`, but doesn't write them): the file system says when a
+  trajectory changes (nothing polls); each turn that ends there is diagnosed (failed calls, patches that applied nothing,
   repeats, slow calls, course corrections, rewritten replies, where the time went), Jev judges whether it shows
   something to act on, and if so the session works on it as a task of its own, one at a time, with the transcript
   tools (`transcript_turns`, `transcript_turn`, `transcript_call`, `transcript_search`) to see it whole. Such a task
@@ -293,7 +294,7 @@ carry `session=<id>`. Debug logs contain prompts, tool data and model output, so
     decision model judges each; for one that shows something soness could do better, a read-only analysis looks into
     the code for the cause and records a finding in `.soness/findings.jsonl`. `SONESS_OBSERVER=false` turns it off;
   - self-improvement, by itself: each finding starts a task of the session that runs in the background on the
-    findings no run has taken yet, with this process's debug log as evidence. Each round edits the project's own files
+    findings no run has taken yet, with this process's trajectories as evidence. Each round edits the project's own files
     (and, where the cause is theirs, its source dependencies') with the session's tools, and is judged by gates (a
     code change with a test, the offline suite); a rejected round's edits stay, its verdict saying why. Nothing is
     asked of you: `/status` shows the run's tree (its task, its rounds, their steps), `/stop <id>` ends it, a

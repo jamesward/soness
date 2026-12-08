@@ -65,7 +65,7 @@ object Recording:
 
   /** A task: its request, its loops (its own, `None`, and its parts' by name), how it ended. */
   final case class Task(session: String, task: Int, request: String, model: Option[String], label: Option[String],
-      startedAt: Instant, loops: Vector[(Option[String], Loop)] = Vector.empty, end: Option[TaskEnd] = None):
+      project: Option[String], startedAt: Instant, loops: Vector[(Option[String], Loop)] = Vector.empty, end: Option[TaskEnd] = None):
     def loop(name: Option[String]): Loop = loops.find(_._1 == name).fold(Loop())(_._2)
     def withLoop(name: Option[String], f: Loop => Loop): Task =
       val i = loops.indexWhere(_._1 == name)
@@ -94,10 +94,10 @@ object Recording:
   def step(state: State, context: Activity.Context, event: Event): (State, Key) =
     val at = context.at
     event match
-      case Event.TaskStarted(task, model, request, label) =>
+      case Event.TaskStarted(task, model, request, label, project) =>
         context.session.fold((state, Key.Process)): session =>
           val key: Key.Task = Key.Task(session, task)
-          (state.copy(tasks = state.tasks.updated(key, Task(session, task, request, Option.when(model.nonEmpty)(model), label, at))), key)
+          (state.copy(tasks = state.tasks.updated(key, Task(session, task, request, Option.when(model.nonEmpty)(model), label, project, at))), key)
       case Event.Acp(peer, sent, message) =>
         // the process's: a connection's messages are read and sent outside any task
         (outside(state, Key.Process, at)(o => o.copy(acp = o.acp :+ Message(at, peer, sent, message))), Key.Process)

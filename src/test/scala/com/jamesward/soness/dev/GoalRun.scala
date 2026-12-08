@@ -14,7 +14,7 @@ import scala.jdk.CollectionConverters.*
 
 /**
  * A goal, then soness improving itself from how it went: soness works on `goal` in a project, the run's transcript and
- * telemetry are read back from this process's debug log, and soness then works on its own project (and its source
+ * telemetry are read back from this process's trajectories, and soness then works on its own project (and its source
  * dependencies) to do such goals better, in rounds judged by self-improvement's gates ([[Improve.Local]]). A round aims
  * at the goal's accomplishment, alignment with soness's DESIGN.md, token efficiency and time efficiency (parallelism).
  *
@@ -124,9 +124,9 @@ object GoalRun extends ZIOAppDefault:
       turn: Option[Transcript.Turn], telemetry: Option[Telemetry], accomplished: Double)
 
   /** A round's request: improve soness from how the goal went. */
-  def improvementPrompt(args: Args, outcome: Outcome, design: String, log: Option[Path], n: Int, history: List[String]): String =
-    val transcript = outcome.turn.fold("(no transcript: the debug log had no turn of the session)")(Transcript.render(_, 20000))
-    val evidence = log.fold("")(l => s"\nThe whole debug log is at $l: transcript_turns, transcript_turn and transcript_call show " +
+  def improvementPrompt(args: Args, outcome: Outcome, design: String, trajectories: Option[Path], n: Int, history: List[String]): String =
+    val transcript = outcome.turn.fold("(no transcript: the trajectories had no turn of the session)")(Transcript.render(_, 20000))
+    val evidence = trajectories.fold("")(l => s"\nAll the run's trajectories are at $l: transcript_turns, transcript_turn and transcript_call show " +
       s"any of it in full${outcome.turn.fold("")(t => s" (the goal's turn is ${t.id})")}.")
     s"""Improve soness (this project, the agent harness) from one real run of it.
        |
@@ -205,10 +205,9 @@ object GoalRun extends ZIOAppDefault:
       metrics   = TurnMetrics.fromMeta(response.meta)
     yield (session.value, answer, metrics.map(_.ending).getOrElse(response.stopReason.toString.toLowerCase), metrics)
 
-  /** The session's last turn in the debug log `log`. */
-  def transcript(log: Option[Path], session: String): UIO[Option[Transcript.Turn]] =
-    ZIO.foreach(log): l =>
-      ZIO.attemptBlocking(Files.readAllLines(l, UTF_8).asScala.iterator).map(lines => Transcript.turns(lines).filter(_.session == session).lastOption)
+  /** The session's last turn in the `trajectories`. */
+  def transcript(trajectories: Option[Path], session: String): UIO[Option[Transcript.Turn]] =
+    ZIO.foreach(trajectories)(t => TrajectoryView.turns(t).map(_.filter(_.session == session).lastOption))
     .map(_.flatten).catchAll(e => ZIO.logWarning(s"couldn't read the transcript: ${e.getMessage}").as(None))
 
   /** The goal, then the improvement rounds; every step's record in `out`. A summary of it all. */
@@ -220,7 +219,7 @@ object GoalRun extends ZIOAppDefault:
       _             <- ZIO.logInfo(s"goal run: working on the goal in ${args.project}")
       goal          <- attempt(agent, text, args.project, args.goal)
       (session, answer, ending, metrics) = goal
-      _             <- ZIO.sleep(500.millis) // the log's last lines written
+      _             <- ZIO.sleep(1500.millis) // the trajectories written (`Trajectories.FlushEvery`)
       turn          <- read(log, session)
       tel            = turn.map(telemetry(_, metrics))
       harness       <- ZIO.fromOption(catalog.harness(catalog.default)).orElseFail(IllegalStateException("no harness"))
@@ -233,7 +232,7 @@ object GoalRun extends ZIOAppDefault:
       outcome        = Outcome(session, answer, ending, metrics, turn, tel, accomplished)
       _             <- write("goal.json", Json.Obj("goal" -> Json.Str(args.goal), "project" -> Json.Str(args.project.toString),
                          "session" -> Json.Str(session), "ending" -> Json.Str(ending), "accomplished" -> Json.Num(accomplished),
-                         "answer" -> Json.Str(answer), "log" -> log.fold(Json.Null)(l => Json.Str(l.toString)),
+                         "answer" -> Json.Str(answer), "trajectories" -> log.fold(Json.Null)(l => Json.Str(l.toString)),
                          "metrics" -> metrics.fold(Json.Null)(_.toJsonAST.toOption.getOrElse(Json.Null)),
                          "telemetry" -> tel.fold(Json.Null)(_.toJsonAST.toOption.getOrElse(Json.Null))).toJsonPretty)
       _             <- write("transcript.txt", turn.fold("(no transcript)")(Transcript.render(_, Int.MaxValue)))
@@ -278,7 +277,7 @@ object GoalRun extends ZIOAppDefault:
       catalog <- Soness.catalog.mapError(IllegalStateException(_))
       stamp   <- Clock.localDateTime.map(_.format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")))
       out      = args.soness.resolve("target").resolve("goal-runs").resolve(stamp)
-      _       <- runWith(args, catalog, Improve.Local(args.soness), Debugging.current, out)
+      _       <- runWith(args, catalog, Improve.Local(args.soness), com.jamesward.soness.trajectory.Trajectories.current, out)
       _       <- Console.printLine(s"The run's record: $out")
     yield ()).provideSome[Scope & ZIOAppArgs](Soness.httpClient)
       .tapError(e => ZIO.logError(Option(e.getMessage).getOrElse(e.toString)))

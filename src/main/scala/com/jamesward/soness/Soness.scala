@@ -139,7 +139,7 @@ object Soness:
                      // may ask for the rest
                      briefArguments = !sys.env.get("SONESS_BRIEF_ARGUMENTS").exists(_.trim.equalsIgnoreCase("false")),
                      // starting a watch is the request's whole work: the watch goes on by itself
-                     endsTurn = c => c.name == TranscriptTools.WatchLog.name || endsTurn(c.name),
+                     endsTurn = c => c.name == TranscriptTools.WatchTrajectories.name || endsTurn(c.name),
                      // an answer whose reply says the work isn't done goes on
                      checkDone = true,
                      // a loop that only reads for a while is asked whether it's time to make the change

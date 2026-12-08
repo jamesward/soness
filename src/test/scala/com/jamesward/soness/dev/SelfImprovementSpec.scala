@@ -275,7 +275,7 @@ object SelfImprovementSpec extends ZIOSpecDefault:
         Improve.testCounts("3 tests passed. 1 tests failed.\n...\n9 tests passed. 0 tests failed.") == Some((9, 0)),
         Improve.evalParts(records, "q") == (2, 3),
         Improve.options(Json.Obj("rounds" -> Json.Num(30)), None).isLeft,
-        Improve.options(Json.Obj(), None).exists(o => o.log.isEmpty && o.rounds == 1 && o.eval),
+        Improve.options(Json.Obj(), None).exists(o => o.evidence.isEmpty && o.rounds == 1 && o.eval),
         Observer.summary("\n## **It repeated a call.**\nmore") == "It repeated a call.",
         Observer.context(Nil).isEmpty,
       )

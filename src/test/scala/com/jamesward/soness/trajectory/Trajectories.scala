@@ -15,7 +15,8 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * A soness process's activity recorded as ATIF trajectories, a file each, in a directory of the process's own: each
  * task's (`<session8>-task-N.json`), each session's events outside its tasks (`<session8>-session.json`), and the
- * process's (`process.json`, with the ACP messages). A file is rewritten as its trajectory changes (at most every
+ * process's (`process-<pid>.json`, with the ACP messages: processes sharing a directory, `SONESS_TRAJECTORIES`, keep
+ * theirs apart). A file is rewritten as its trajectory changes (at most every
  * [[FlushEvery]], and when its task ends), whole, so it can be read while the process runs.
  */
 object Trajectories:
@@ -35,7 +36,7 @@ object Trajectories:
       root.resolve(s"$name-$at")
 
   def fileName(key: Key): String = key match
-    case Key.Process          => "process.json"
+    case Key.Process          => s"process-${ProcessHandle.current.pid}.json"
     case Key.Session(s)       => s"${s.take(8)}-session.json"
     case Key.Task(s, task)    => s"${s.take(8)}-task-$task.json"
 

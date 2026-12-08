@@ -13,7 +13,7 @@ import java.nio.file.Path
  * Self-improvement, the development build's extension: on soness's own project (a clone of its repository), the
  * [[Observer]] watches each session's turns and records findings, and each finding starts self-improvement by itself
  * (no command, no request): rounds that work on the new findings in the project itself, editing its files directly
- * with the session's own tools, with this process's debug log as evidence, run in the background as a task of the
+ * with the session's own tools, with this process's trajectories as evidence, run in the background as a task of the
  * session (so messages steer them, and `/stop` ends them), each judged by its gates ([[Improve.Local]]). One run at
  * a time per project: findings made during a run start another once it ends. `self_improve` starts rounds on request.
  */
@@ -119,7 +119,7 @@ final class SelfImprovement(steps: Path => Improve.Steps = root => Improve.Local
       taken <- auto.get.map(_.get(root).fold(0)(_.taken))
       fresh  = all.drop(taken)
       _     <- auto.update(m => m.updatedWith(root)(_.map(_.copy(taken = all.size))))
-      o      = SelfImprovement.autoOptions(Debugging.current)
+      o      = SelfImprovement.autoOptions(com.jamesward.soness.trajectory.Trajectories.current)
       _     <- if fresh.isEmpty then finished
                else session.background(s"${Improve.Name}: from ${fresh.size} new finding(s) of the observer", SelfImprovement.Label)(bg =>
                       SelfImprovement.exclusive(root)(rounds(session, root, o, bg, Some(fresh), chatty = false)).ensuring(finished))
@@ -129,7 +129,7 @@ final class SelfImprovement(steps: Path => Improve.Steps = root => Improve.Local
   // ---------- self-improvement rounds ----------
 
   private def improve(task: Extension.Task, root: Path, o: Improve.Options): zio.Task[String] =
-    val request = s"${Improve.Name}: ${o.rounds} round${if o.rounds == 1 then "" else "s"}" + o.log.fold("")(l => s", with $l") +
+    val request = s"${Improve.Name}: ${o.rounds} round${if o.rounds == 1 then "" else "s"}" + o.evidence.fold("")(l => s", with $l") +
       (if o.eval then "" else ", no eval")
     for
       running <- task.session.tree.subtree(task.session.node).map(_.find(n => n.state == ProcessTree.State.Running && n.kind == ProcessTree.Kind.Task && n.detail.exists(_.startsWith(Improve.Name))))
@@ -152,12 +152,12 @@ final class SelfImprovement(steps: Path => Improve.Steps = root => Improve.Local
     val say = (text: String) => bg.say(text).when(chatty).unit
     val here = steps(root)
     def step[A](name: String)(work: zio.Task[A]): zio.Task[A] = session.tree.child(Some(bg.node), ProcessTree.Kind.Call, name)(_ => work)
-    def go(n: Int, log: Option[Path], history: List[String]): zio.Task[List[String]] =
+    def go(n: Int, evidence: Option[Path], history: List[String]): zio.Task[List[String]] =
       if n > o.rounds then ZIO.succeed(history)
       else
         for
           _       <- say(s"Self-improvement round $n of ${o.rounds}: starting.")
-          round   <- step(s"round $n: prepare")(here.prepare(o, n, log, history))
+          round   <- step(s"round $n: prepare")(here.prepare(o, n, evidence, history))
           found   <- findings.fold(Observer.read(root))(ZIO.succeed(_))
           worked  <- session.tree.child(Some(bg.node), ProcessTree.Kind.Loop, s"round-$n", Some(s"in ${round.project}"))(_ =>
                        work(session, round, bg, Observer.context(found))).either
@@ -169,11 +169,11 @@ final class SelfImprovement(steps: Path => Improve.Steps = root => Improve.Local
           _       <- say(s"Round $n: ${verdict.describe}. Its record: ${round.out}")
           _       <- ZIO.logInfo(s"self-improvement round $n: ${verdict.describe} (${round.out})")
           line     = Improve.history(verdict, reply)
-          rest    <- if verdict.noChange then ZIO.succeed(history :+ line) else go(n + 1, verdict.next.orElse(log), history :+ line)
+          rest    <- if verdict.noChange then ZIO.succeed(history :+ line) else go(n + 1, verdict.next.orElse(evidence), history :+ line)
         yield rest
     val plan = findings.fold(Observer.read(root).map(_.takeRight(5)))(ZIO.succeed(_)).flatMap: found =>
       bg.say(SelfImprovement.plan(found, o, findings.isDefined))
-    plan *> go(1, o.log, Nil).map: done =>
+    plan *> go(1, o.evidence, Nil).map: done =>
       done.zipWithIndex.map((line, i) => s"${i + 1}. $line").mkString(s"Self-improvement done (${done.size} round(s)):\n", "\n",
         s"\nThe changes are in the project's files (a rejected round's too: its verdict says why); they take effect once " +
           s"soness is staged and restarted. Each round's record: ${root.resolve("target/improve")}")
@@ -218,12 +218,12 @@ object SelfImprovement:
 
   /**
    * An automatic run's options: `SONESS_SELF_IMPROVE_ROUNDS` rounds (default 1), gated on the quick eval only with
-   * `SONESS_SELF_IMPROVE_EVAL=true` (it's paid and takes about 15 minutes a round), with `log` (this process's debug log)
-   * as evidence.
+   * `SONESS_SELF_IMPROVE_EVAL=true` (it's paid and takes about 15 minutes a round), with `trajectories` (this
+   * process's) as evidence.
    */
-  def autoOptions(log: Option[Path]): Improve.Options =
+  def autoOptions(trajectories: Option[Path]): Improve.Options =
     def env(k: String) = sys.env.get(k).map(_.trim.toLowerCase).filter(_.nonEmpty)
-    Improve.Options(log.filter(java.nio.file.Files.isRegularFile(_)),
+    Improve.Options(trajectories.filter(java.nio.file.Files.isDirectory(_)),
       env("SONESS_SELF_IMPROVE_ROUNDS").flatMap(_.toIntOption).filter(n => n >= 1 && n <= 20).getOrElse(1),
       eval = env("SONESS_SELF_IMPROVE_EVAL").contains("true"), baseline = None)
 
@@ -245,7 +245,7 @@ object SelfImprovement:
           else work
 
   val Tool = ToolSpec("self_improve", "Starts self-improvement of this project (soness, the agent harness) from what the " +
-    "observer found while soness worked on itself (and a soness debug log, when one is given): rounds that run in the " +
+    "observer found while soness worked on itself (and soness trajectories, when they're given): rounds that run in the " +
     "background as a task of this session, each fixing a finding's cause in this project's files with a test, and " +
     "judged by the project's gates (a code change with a test, the offline suite passes, the quick eval doesn't regress). " +
     "It returns at once; messages while it runs steer it, and it runs until " +
@@ -254,7 +254,8 @@ object SelfImprovement:
     Json.Obj(
       "type" -> Json.Str("object"),
       "properties" -> Json.Obj(
-        "log" -> Json.Obj("type" -> Json.Str("string"), "description" -> Json.Str("A soness debug log to improve from too (optional)")),
+        "trajectories" -> Json.Obj("type" -> Json.Str("string"),
+          "description" -> Json.Str("A soness process's trajectories directory to improve from too (optional)")),
         "rounds" -> Json.Obj("type" -> Json.Str("integer"), "description" -> Json.Str("How many rounds (1 to 20; default 1)")),
         "eval" -> Json.Obj("type" -> Json.Str("boolean"),
           "description" -> Json.Str("Gate on the quick eval too, about 15 minutes a round (default true)")),

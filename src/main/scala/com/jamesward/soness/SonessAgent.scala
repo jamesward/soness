@@ -550,7 +550,7 @@ final class SonessAgent private (
   /** A task of the session: the prompt worked on by the harness, registered as running while it runs. */
   private def task(request: PromptRequest, turn: PromptTurn, session: Session, harness: Harness, text: String,
       earlier: Option[String], route: String = "", forbidden: Set[String] = Set.empty): IO[RpcError, PromptResponse] =
-    // soness's transcript tools, and `watch_log`, which starts a watch of a log in this session (not in a task a watch
+    // soness's transcript tools, and `watch_trajectories`, which starts a watch of trajectories in this session (not in a task a watch
     // started: it acts on what it's shown, and doesn't start watches of its own)
     val transcripts = TranscriptTools.toolset(session.cwd,
       Option.when(route != "watch")((file, instructions) => watch(request.sessionId, session, file, instructions)))
@@ -568,7 +568,7 @@ final class SonessAgent private (
                      session.turns.update(_ - id))
         _       <- ZIO.logDebug(s"prompt (task $id, model $model): $text")
         _       <- ParallelLoop.currentLoop.locally(Some(s"${request.sessionId.value.take(8)}/task-$id"))(
-                     Activity(Activity.Event.TaskStarted(id, model, text)))
+                     Activity(Activity.Event.TaskStarted(id, model, text, project = session.cwd.map(_.toString))))
         calls   <- Ref.make(0)
         toolset  = reporting(request.sessionId, session.guard.bind(guarded(WebFetch.combine(session.toolset, extended(running)), forbidden), text,
                      running.progress.get.map(_.toList.dropRight(1))), calls, session.callIds, running, session.log, id, session.cwd)
@@ -706,13 +706,13 @@ final class SonessAgent private (
       .catchAllCause(c => ZIO.logWarningCause("recalling earlier work failed", c).as(None))
 
   /**
-   * A managed watch of a soness debug log, a process of the session's tree (`/status` shows it, `/stop` ends it): each
-   * turn that ends in the log (another session's) is judged against `instructions` and, when Jev judges it shows
+   * A managed watch of a soness process's trajectories, a process of the session's tree (`/status` shows it, `/stop`
+   * ends it): each turn that ends there (another session's) is judged against `instructions` and, when Jev judges it shows
    * something to act on, worked on as a task of this session, one at a time, with what the turn shows as its context.
    */
   private def watch(sessionId: SessionId, session: Session, file: java.nio.file.Path, instructions: String): Task[String] =
     for
-      _       <- ZIO.fail(IllegalArgumentException(s"$file doesn't exist")).unlessZIO(ZIO.attemptBlocking(java.nio.file.Files.isRegularFile(file)))
+      _       <- ZIO.fail(IllegalArgumentException(s"$file doesn't exist")).unlessZIO(ZIO.attemptBlocking(java.nio.file.Files.exists(file)))
       already <- session.tree.subtree(session.node).map(_.find(n => n.state == ProcessTree.State.Running && n.kind == ProcessTree.Kind.Task &&
                    n.detail.exists(_.startsWith(s"$file: "))))
       out     <- already.fold(start(sessionId, session, file, instructions))(n =>
@@ -721,12 +721,12 @@ final class SonessAgent private (
 
   private def start(sessionId: SessionId, session: Session, file: java.nio.file.Path, instructions: String): Task[String] =
     for
-      // the log's size now: the watch reads on from here, whenever its fiber gets to start
-      from    <- ZIO.attemptBlocking(java.nio.file.Files.size(file))
+      // what has ended there now: the watch tells what ends from here, whenever its fiber gets to start
+      already <- Watch.endedIds(file)
       started <- Promise.make[Nothing, ProcessTree.Id]
       _       <- ZIO.logAnnotate("session", sessionId.value):
                    session.tree.child(Some(session.node), ProcessTree.Kind.Task, s"watch ${file.getFileName}", Some(s"$file: ${short(instructions)}")): id =>
-                     started.succeed(id) *> Watch.endedTurns(file, from = Some(from)).filter(_.session != sessionId.value)
+                     started.succeed(id) *> Watch.endedTurns(file, already = Some(already)).filter(_.session != sessionId.value)
                        .mapZIO(turn => react(sessionId, session, file, instructions, turn)
                          .catchAllCause(c => ZIO.logWarningCause(s"watch of $file: acting on turn ${turn.id} failed", c)))
                        .runDrain
@@ -818,7 +818,7 @@ final class SonessAgent private (
       _       <- ZIO.logAnnotate("session", sessionId.value):
                    ZIO.scoped(session.workspace.begin(taskLoop, request) *> Notices.bus.locally(Some(session.workspace.bus))(
                    ParallelLoop.currentLoop.locally(Some(taskLoop))(ZIO.logAnnotate("loop", taskLoop)(
-                   Activity(Activity.Event.TaskStarted(id, "", request, Some(label))) *>
+                   Activity(Activity.Event.TaskStarted(id, "", request, Some(label), session.cwd.map(_.toString))) *>
                    session.tree.child(Some(session.node), ProcessTree.Kind.Task, s"task-$id", Some(short(request)), goal = Some(request)): nid =>
                      node.succeed(nid) *> work(new Extension.Background:
                        val id: Int = running.id
@@ -864,7 +864,7 @@ final class SonessAgent private (
     val say = (text: String) => client.sessionUpdate(sessionId, SessionUpdate.AgentMessageChunk(ContentBlock.text(text + "\n\n"))).ignoreLogged
     for
       harness <- harnessOf(session.selection)
-      p       <- harness.judge(s"The instructions: $instructions\n\nA turn just ended in the watched log $file:\n$seen",
+      p       <- harness.judge(s"The instructions: $instructions\n\nA turn just ended in the watched trajectories $file:\n$seen",
                    "Does this turn show something about the agent's own working to act on, as the instructions ask?",
                    "it shows a problem or an improvement the instructions are about: a failure, a wrong, missing or misleading " +
                      "answer, failed or repeated calls, a slow step, work going round in circles",

@@ -8,10 +8,15 @@ import zio.http.Client
 import zio.json.ast.Json
 import zio.test.*
 
-import java.nio.file.{Files, StandardOpenOption}
+import com.jamesward.soness.Activity.Event.*
+import com.jamesward.soness.trajectory.Trajectories
+
+import java.nio.file.{Files, Path}
+import java.time.Instant
 
 /**
- * A session watching another's transcript: a prompt starts a managed watch of a debug log (`watch_log`); each turn
+ * A session watching another's transcript: a prompt starts a managed watch of a process's trajectories
+ * (`watch_trajectories`); each turn
  * that ends there is judged, and worked on as a task of the session when it shows something to act on.
  */
 object WatchAgentSpec extends ZIOSpecDefault:
@@ -21,7 +26,7 @@ object WatchAgentSpec extends ZIOSpecDefault:
     def run(prompt: String, toolset: Toolset, documents: Seq[Document], context: Option[String],
         steering: UIO[List[String]]): Task[HarnessResult] =
       if prompt.startsWith("watch") then
-        toolset.call("watch_log", Json.Obj("log" -> Json.Str(log), "instructions" -> Json.Str("improve soness from what you see")))
+        toolset.call("watch_trajectories", Json.Obj("path" -> Json.Str(log), "instructions" -> Json.Str("improve soness from what you see")))
           .map(r => HarnessResult(r.toString, ModelUsage()))
       else
         // a watch's task: an edit of the watched turn's file is refused, one of this project's harness code isn't
@@ -37,25 +42,26 @@ object WatchAgentSpec extends ZIOSpecDefault:
     def requestPermission(r: RequestPermissionRequest) = ZIO.succeed(RequestPermissionResponse(RequestPermissionOutcome.Cancelled))
 
   private val Other = "33333333-aaaa-4bbb-8ccc-000000000003"
-  private def entry(n: Int, level: String, message: String, loop: Boolean = true) =
-    f"timestamp=2026-10-18T01:00:$n%02d.000000000-06 level=$level thread=t message=\"$message\" session=$Other" +
-      (if loop then " loop=33333333/task-1" else "")
-  private val turn = List(
-    entry(1, "DEBUG", "prompt (task 1, model m, mode auto): Fix the SAVE10 bug", loop = false),
-    entry(2, "DEBUG", """tool call call-1 apply_patch: {"input":"*** Begin Patch"}"""),
-    entry(3, "DEBUG", """tool call call-1 apply_patch returned in 4ms: {"text":"0 out of 1 operations applied."}"""),
-    entry(3, "DEBUG", """tool call call-2 read_file: {"file_path":"src/A.java"}"""),
-    entry(3, "DEBUG", """tool call call-2 read_file returned in 2ms: {"text":"class A"}"""),
-    entry(4, "DEBUG", "answer: Done.", loop = false),
-    entry(5, "DEBUG", """turn metrics: {"model":"m","ending":"answered"}""", loop = false),
+  private def in(n: Int, loop: Boolean = true) =
+    Activity.Context(Instant.parse("2026-10-18T07:00:00Z").plusSeconds(n), Some(Other), Option.when(loop)("33333333/task-1"))
+  private val turn: List[(Activity.Context, Activity.Event)] = List(
+    in(1, loop = false) -> TaskStarted(1, "m", "Fix the SAVE10 bug"),
+    in(2) -> ToolCallStarted("call-1", "apply_patch", Json.Obj("input" -> Json.Str("*** Begin Patch"))),
+    in(3) -> ToolCallEnded("call-1", "apply_patch", 4, Right(Json.Obj("text" -> Json.Str("0 out of 1 operations applied.")))),
+    in(3) -> ToolCallStarted("call-2", "read_file", Json.Obj("file_path" -> Json.Str("src/A.java"))),
+    in(3) -> ToolCallEnded("call-2", "read_file", 2, Right(Json.Obj("text" -> Json.Str("class A")))),
+    in(5) -> TaskEnded(1, Some("Done."), Some(Json.Obj("model" -> Json.Str("m"), "ending" -> Json.Str("answered"))), None),
   )
+
+  /** The watched process's trajectories get `turn`, as its recorder writes them. */
+  private def written(dir: Path) = TranscriptSpec.record(dir, turn)(Trajectories.Recorder.make(dir))
 
   private def setup(act: Double) =
     for
       http    <- ZIO.environment[Client]
       dir     <- ZIO.attemptBlocking(Files.createTempDirectory("watching"))
-      log      = dir.resolve("soness.log")
-      _       <- ZIO.attemptBlocking(Files.writeString(log, ""))
+      log      = dir.resolve("trajectories")
+      _       <- ZIO.attemptBlocking(Files.createDirectories(log))
       seen    <- Ref.make(Vector.empty[(String, Option[String])])
       updates <- Ref.make(Vector.empty[SessionUpdate])
       parent  <- ZIO.scope
@@ -73,12 +79,12 @@ object WatchAgentSpec extends ZIOSpecDefault:
   private def text(us: Vector[SessionUpdate]) = us.collect { case SessionUpdate.AgentMessageChunk(ContentBlock.Text(t, _, _), _, _) => t }.mkString
 
   def spec = suite("watching a transcript")(
-    test("a prompt starts a managed watch; a turn ending in the log is worked on with what it shows; /stop ends the watch") {
+    test("a prompt starts a managed watch; a turn ending there is worked on with what it shows; /stop ends the watch") {
       for
         (agent, id, log, seen, updates) <- setup(act = 0.9)
         _       <- prompt(agent, id, "watch the log and improve soness from what you see")
         status  <- updates.get.map(text)
-        _       <- ZIO.attemptBlocking(Files.writeString(log, turn.mkString("\n") + "\n", StandardOpenOption.APPEND))
+        _       <- written(log)
         worked  <- seen.get.repeatUntil(_.nonEmpty).timeout(40.seconds)
         _       <- prompt(agent, id, "/status")
         running <- updates.get.map(text)
@@ -91,27 +97,27 @@ object WatchAgentSpec extends ZIOSpecDefault:
           status.contains("is watched from now on"), pid.nonEmpty,
           task.startsWith("improve soness from what you see"), task.contains("turn 33333333/task-1"),
           context.exists(_.contains("1 apply_patch calls applied nothing")), context.exists(_.contains("Fix the SAVE10 bug")),
-          running.contains("watch soness.log"), context.exists(_.contains("REFUSED=true ALLOWED=true")),
+          running.contains("watch trajectories"), context.exists(_.contains("REFUSED=true ALLOWED=true")),
           after.contains(s"Stopping [${pid.get}]"),
         )
     },
-    test("a second watch of the same log isn't started; a watch's own tasks aren't offered watch_log") {
+    test("a second watch of the same trajectories isn't started; a watch's own tasks aren't offered watch_trajectories") {
       for
         (agent, id, log, seen, updates) <- setup(act = 0.9)
         _      <- prompt(agent, id, "watch the log")
         _      <- prompt(agent, id, "watch it again")
         said   <- updates.get.map(text)
-        _      <- ZIO.attemptBlocking(Files.writeString(log, turn.mkString("\n") + "\n", StandardOpenOption.APPEND))
+        _      <- written(log)
         _      <- seen.get.repeatUntil(_.nonEmpty).timeout(40.seconds)
         _      <- prompt(agent, id, "/status")
         status <- updates.get.map(text)
-      yield assertTrue(said.contains("is already watched"), "watch soness.log".r.findAllIn(status.split("Started").last).size == 1)
+      yield assertTrue(said.contains("is already watched"), "watch trajectories".r.findAllIn(status.split("Started").last).size == 1)
     },
     test("a turn Jev judges fine is noted, not worked on") {
       for
         (agent, id, log, seen, updates) <- setup(act = 0.1)
         _     <- prompt(agent, id, "watch the log")
-        _     <- ZIO.attemptBlocking(Files.writeString(log, turn.mkString("\n") + "\n", StandardOpenOption.APPEND))
+        _     <- written(log)
         noted <- updates.get.map(text).repeatUntil(_.contains("nothing to act on")).timeout(15.seconds)
         tasks <- seen.get
       yield assertTrue(noted.nonEmpty, tasks.isEmpty)

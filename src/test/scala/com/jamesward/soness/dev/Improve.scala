@@ -14,7 +14,7 @@ import java.nio.file.{Files, Path}
  * session runs as a task of its own, in the background, so the user can prompt while they run: a message steers it
  * (every round's loop reads it), asks how it's going, or stops it, as for any running task.
  *
- * What a round improves comes from the [[Observer]]'s findings (and a debug log, when one is given). A round's
+ * What a round improves comes from the [[Observer]]'s findings (and soness trajectories, when they're given). A round's
  * [[Steps]] get it ready and, once the session has worked on it, check what the round changed ([[Local]]'s gates) and
  * give the verdict. The round edits the project itself (and, where the fix is theirs, its source dependencies), live,
  * alongside whatever else is working on them: there's no copy, nothing set aside, put back or undone. What it changed
@@ -25,12 +25,13 @@ object Improve:
   /** What the session's task for self-improvement is called (its request, as `/status` and the routing see it). */
   val Name = "self-improvement"
 
-  final case class Options(log: Option[Path], rounds: Int, eval: Boolean, baseline: Option[String]) derives CanEqual
+  /** `evidence`: soness trajectories of real work (a process's directory), when there are some. */
+  final case class Options(evidence: Option[Path], rounds: Int, eval: Boolean, baseline: Option[String]) derives CanEqual
 
   /** A round, ready: its record's directory, the project it works on, and its request. */
   final case class Round(round: Int, out: Path, project: Path, prompt: String) derives CanEqual
 
-  /** A round's verdict: `next` is the next round's evidence (this round's eval log), when there is one. */
+  /** A round's verdict: `next` is the next round's evidence (this round's eval trajectories), when there are some. */
   final case class Verdict(result: String, next: Option[Path] = None, files: List[String] = Nil) derives JsonCodec:
     def noChange: Boolean = result == NoChange
     def accepted: Boolean = result.startsWith("accepted") || result.startsWith("tests pass")
@@ -47,19 +48,19 @@ object Improve:
   /** A round's two ends, around the session's work on the project. */
   trait Steps:
     /** Round `n` ready to work on, with what earlier rounds did in its request. */
-    def prepare(o: Options, n: Int, log: Option[Path], history: List[String]): Task[Round]
+    def prepare(o: Options, n: Int, evidence: Option[Path], history: List[String]): Task[Round]
 
     /** What the round changed (the edits of the task `by` that worked on it), checked: the verdict. */
     def gate(o: Options, round: Round, by: By): Task[Verdict]
 
-  /** The options of a `self_improve` call: the log (relative to `root`), and the rounds and gates. */
+  /** The options of a `self_improve` call: the trajectories (relative to `root`), and the rounds and gates. */
   def options(arguments: Json.Obj, root: Option[Path]): Either[String, Options] =
     def str(k: String) = arguments.get(k).flatMap(_.asString).map(_.trim).filter(_.nonEmpty)
     def bool(k: String, default: Boolean) = arguments.get(k).flatMap(_.asBoolean).getOrElse(default)
     for
       rounds <- arguments.get("rounds").fold(Right(1))(_.asNumber.map(_.value.intValue).filter(n => n >= 1 && n <= 20)
                   .toRight("rounds is a number from 1 to 20"))
-    yield Options(str("log").map(l => root.fold(Path.of(l))(_.resolve(l)).toAbsolutePath.normalize), rounds,
+    yield Options(str("trajectories").map(l => root.fold(Path.of(l))(_.resolve(l)).toAbsolutePath.normalize), rounds,
       bool("eval", true), str("baseline"))
 
   /** One line for the next rounds' requests: what this round did, and how it was judged. */
@@ -67,10 +68,10 @@ object Improve:
     val said = reply.map(_.replaceAll("\\s+", " ").trim).filter(_.nonEmpty).fold("")(r => ": " + (if r.length > 300 then r.take(297) + "…" else r))
     verdict.describe + said
 
-  /** A round's request: what to improve, from the findings (in the context) and the log, if any. */
-  def prompt(n: Int, project: Path, log: Option[Path], history: List[String]): String =
-    val evidence = log.fold("")(l =>
-      s"\n\nA soness debug log of real work is at $l too: transcript_turns, transcript_turn and transcript_call show its turns.")
+  /** A round's request: what to improve, from the findings (in the context) and the trajectories, if any. */
+  def prompt(n: Int, project: Path, trajectories: Option[Path], history: List[String]): String =
+    val evidence = trajectories.fold("")(l =>
+      s"\n\nsoness trajectories of real work are at $l too: transcript_turns, transcript_turn and transcript_call show their turns.")
     s"""Improve soness (this project, the agent harness). What the observer found while soness worked on itself is in
        |the context: pick the finding that matters most and that the code can fix.$evidence
        |
@@ -183,15 +184,14 @@ object Improve:
       def run(id: String) = sh(root, s"$Offline ./sbta ${quote(s"{${build.toUri}}$id / Test / testOnly ${specs.mkString(" ")}")}", 3600)
       run(dep).flatMap((code, out) => if code != 0 && out.contains("Not a valid") then run("root") else ZIO.succeed((code, out)))
 
-    def prepare(o: Options, n: Int, log: Option[Path], history: List[String]): Task[Round] =
+    def prepare(o: Options, n: Int, evidence: Option[Path], history: List[String]): Task[Round] =
       for
         stamp <- Clock.localDateTime.map(_.format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")))
         out    = root.resolve("target").resolve("improve").resolve(s"$stamp-r$n")
         _     <- ZIO.attemptBlocking(Files.createDirectories(out))
-        _     <- ZIO.foreachDiscard(log)(l => ZIO.attemptBlocking(Files.copy(l, out.resolve("evidence.log"))))
-        round  = Round(n, out, root, prompt(n, root, log, history))
+        round  = Round(n, out, root, prompt(n, root, evidence, history))
         _     <- write(out.resolve("round.json"), Json.Obj("round" -> Json.Num(n), "project" -> Json.Str(root.toString),
-                   "prompt" -> Json.Str(round.prompt)).toJsonPretty)
+                   "evidence" -> evidence.fold(Json.Null: Json)(e => Json.Str(e.toString)), "prompt" -> Json.Str(round.prompt)).toJsonPretty)
       yield round
 
     def gate(o: Options, round: Round, by: By): Task[Verdict] =
@@ -243,8 +243,9 @@ object Improve:
         now      = evalParts(lines, label)
         before   = evalParts(lines, o.baseline.getOrElse("q-numfix"))
         rate     = (p: (Int, Int)) => if p._2 == 0 then 0.0 else p._1.toDouble / p._2
-        log      = root.resolve(s"target/evals/logs/$label.log")
-        next    <- ZIO.attemptBlocking(Option.when(Files.exists(log))(log))
+        // the eval's trajectories, beside its log (`AcpSubprocess.debugEnv`)
+        trajectories = root.resolve(s"target/evals/logs/$label")
+        next    <- ZIO.attemptBlocking(Option.when(Files.isDirectory(trajectories))(trajectories))
         result   = if now._2 > 0 && rate(now) >= rate(before) - 0.05 then s"accepted: eval ${now._1}/${now._2} (baseline ${before._1}/${before._2})$counts"
                    else s"rejected: the eval regressed, ${now._1}/${now._2} (baseline ${before._1}/${before._2})"
       yield Verdict(result, next, files = files)

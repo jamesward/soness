@@ -77,9 +77,11 @@ facts and exceptions.
   IntelliJ, `args` in `~/.jetbrains/acp.json`): every ACP message, tool call and Bedrock/Jev exchange, in full, in
   `target/logs/soness-dev-<date-time>.log` (`SONESS_LOG_FILE` names the file instead, as the evals' `SONESS_EVAL_LOG`
   does), and each task as an ATIF trajectory in `target/trajectories/soness-dev-<date-time>/`
-  (`trajectory.Trajectories`; `SONESS_TRAJECTORIES` names the directory instead). Being ported: the debug log's
-  readers (`Transcript`, `Watch`, the transcript tools, self-improvement, the evals, the Python scripts, which become
-  Scala test code) move to the trajectories, then the debug log goes. `TrajectoriesSpec` checks the recording.
+  (`trajectory.Trajectories`; `SONESS_TRAJECTORIES` names the directory instead). The transcript tools,
+  `watch_trajectories` (`Watch`), self-improvement's and `GoalRun`'s evidence read the trajectories (`TrajectoryView`,
+  main code: lenient typed models of what soness writes, so production needs no ATIF library); an eval run's
+  (`SONESS_EVAL_LOG`) are in the directory of the log's name without `.log` (`AcpSubprocess.debugEnv`). Being ported:
+  the Python scripts (to Scala test code), then the debug log goes. `TrajectoriesSpec` checks the recording.
 - Production code tells what happens through `Activity` (task start and end, tool calls, model exchanges with their
   requests and responses, ACP messages); the development build's `Trajectories.layer` records it as ATIF, with what
   ATIF has no field for in `extra` (each exchange whole, call and result times, turn metrics, the process's ACP
@@ -156,7 +158,7 @@ agents do, through `idea stdioMcpServer` with `IJ_MCP_SERVER_PORT` and `IJ_MCP_S
     `.soness/findings.jsonl`. It only reads and says nothing in the chat. `SONESS_OBSERVER=false` turns it off;
   - improves itself from them, unasked: each finding starts a background task of the session (one at a time per
     project, `target/improve/.lock`) whose rounds edit this checkout's files directly (and its source dependencies'
-    when the cause is theirs), with the session's own tools and the process's debug log as evidence; `/status` shows
+    when the cause is theirs), with the session's own tools and the process's trajectories as evidence; `/status` shows
     its tree, `/stop` ends it, messages steer it. It skips the eval gate unless `SONESS_SELF_IMPROVE_EVAL=true`, runs
     `SONESS_SELF_IMPROVE_ROUNDS` rounds (default 1); `SONESS_SELF_IMPROVE=false` turns it off. `self_improve` starts a
     run on request (all the findings). A round's change is judged by three gates (`Improve.Local`); a rejected round's
@@ -173,7 +175,7 @@ agents do, through `idea stdioMcpServer` with `IJ_MCP_SERVER_PORT` and `IJ_MCP_S
   [--rounds <n>] [--no-improve] [--eval] [--allow] <goal…>`. soness runs in that process (its ACP agent driven in
   memory: soness's own file tools and the project's `.mcp.json` servers; permission requests refused unless
   `--allow`) and works on the goal in the project (default: the current directory). The goal's turn is read back
-  from the run's debug log (`target/logs/soness-goal-…`) with its telemetry (wall, decision-model and LLM requests,
+  from the run's trajectories (`target/trajectories/soness-goal-…`) with its telemetry (wall, decision-model and LLM requests,
   time and tokens, tool time, how much ran at once, failures, repeats), and the decision model judges whether the
   goal was done. Then each round prompts soness on this project (and its source dependencies) to make the one change
   that best serves, in order: the goal accomplished, alignment with DESIGN.md, token efficiency, time efficiency;

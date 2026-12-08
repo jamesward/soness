@@ -49,12 +49,12 @@ object IntellijArms:
       arm  <- name match
                 case "soness" =>
                   for
-                    // `SONESS_EVAL_LOG`: a debug log of every run (each turn's lines carry `session=<id>`)
+                    // `SONESS_EVAL_LOG`: a debug log of every run (each turn's lines carry `session=<id>`), and their trajectories
                     log       <- System.env("SONESS_EVAL_LOG")
                     soness    <- AcpSubprocess.sonessCommand(log.toList.map(_ => "--debug"))
                     model     <- System.env("BEDROCK_MODEL_ID").someOrFail(IllegalStateException("BEDROCK_MODEL_ID is not set"))
                   yield Arm(name, AcpAgentLoop(AgentCommand(soness._1, soness._2,
-                    Map("SONESS_BEDROCK_MODELS" -> "") ++ log.map("SONESS_LOG_FILE" -> _) ++ env), init, timeout), model)
+                    Map("SONESS_BEDROCK_MODELS" -> "") ++ AcpSubprocess.debugEnv(log) ++ env), init, timeout), model)
                 case "kiro" =>
                   System.env("SONESS_EVAL_KIRO_MODEL").map(m => Arm(name, AcpAgentLoop(AgentCommand("kiro-cli", List("acp")), init, timeout), m.getOrElse("")))
                 case "claude" =>

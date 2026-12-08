@@ -19,8 +19,11 @@ object Activity:
     case Decision, Bedrock, Writer, Search
 
   enum Event derives CanEqual:
-    /** A task started on `request` with `model` (none for a background task, whose `label` says whose it is). */
-    case TaskStarted(task: Int, model: String, request: String, label: Option[String] = None)
+    /**
+     * A task started on `request` with `model` (none for a background task, whose `label` says whose it is), in its
+     * session's `project` directory.
+     */
+    case TaskStarted(task: Int, model: String, request: String, label: Option[String] = None, project: Option[String] = None)
     /** A tool call of the task's, with its arguments. */
     case ToolCallStarted(id: String, tool: String, arguments: Json.Obj)
     /** A tool call's result (what soness returned to the loop), or its failure. */

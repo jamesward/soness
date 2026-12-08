@@ -26,6 +26,13 @@ object AcpSubprocess:
       case Some(binary) => ZIO.succeed(binary -> args)
       case None         => jvm("soness.classpath", "com.jamesward.soness.Main", args, jvmOptions)
 
+  /**
+   * A `--debug` run's environment for `log` (`SONESS_EVAL_LOG`): its debug log there, and its trajectories in the
+   * directory of that name without `.log` (every run's, one process's files apart from another's).
+   */
+  def debugEnv(log: Option[String]): Map[String, String] =
+    log.fold(Map.empty)(l => Map("SONESS_LOG_FILE" -> l, "SONESS_TRAJECTORIES" -> l.stripSuffix(".log")))
+
   private def jvm(classpathProperty: String, main: String, args: List[String], jvmOptions: List[String]): Task[(String, List[String])] =
     for
       javaHome  <- property("java.home")

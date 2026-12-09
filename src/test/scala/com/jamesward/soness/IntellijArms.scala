@@ -95,13 +95,13 @@ object IntellijArms:
         case Left(error)   => Turn(Nil, "", Some(Option(error.getMessage).getOrElse(error.toString).take(400)), None)
         case Right(result) => Turn(calls(result), result.answer, None, Some(metrics(arm, result)))
 
-  private def calls(result: AgentRunResult): List[Call] =
+  private[soness] def calls(result: AgentRunResult): List[Call] =
     // with timings, from them (in the order calls started); else from the transcript
     if result.toolCallTimings.nonEmpty then
-      val outputs = result.events.collect { case r: TranscriptEvent.ToolResult => r.text }
-      result.toolCallTimings.zipWithIndex.map: (t, i) =>
+      result.toolCallTimings.map: t =>
         val loop = t.meta.flatMap(_.get(TurnMetrics.MetaKey)).flatMap(_.asObject).flatMap(_.get("loop")).flatMap(_.asString)
-        Call(t.name, t.input, t.status, outputs.lift(i).getOrElse(""), t.startMs, t.durationMs, loop)
+        // a call that reported no output (an unfinished one) shows none
+        Call(t.name, t.input, t.status, t.output.getOrElse(""), t.startMs, t.durationMs, loop)
     else fromEvents(result)
 
   private def fromEvents(result: AgentRunResult): List[Call] =
@@ -118,7 +118,7 @@ object IntellijArms:
   private def metrics(arm: Arm, result: AgentRunResult): Json =
     TurnMetrics.fromMeta(result.meta).flatMap(_.toJsonAST.toOption).getOrElse:
       Json.Obj(
-        "model" -> Json.Str(result.events.collectFirst { case TranscriptEvent.Note(n) => n.replaceFirst(".*model ([^,]+),.*", "$1") }.getOrElse("?")),
+        "model" -> result.modelId.fold[Json](Json.Null)(Json.Str(_)),
         "ending" -> Json.Str(if result.answer.trim.nonEmpty then "answered" else "unable"),
         "latencyMs" -> Json.Num(result.latencyMs), "toolCalls" -> Json.Num(result.toolCalls),
         "jevCalls" -> Json.Num(0), "jevInputTokens" -> Json.Num(0), "jevOutputTokens" -> Json.Num(0),

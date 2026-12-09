@@ -1,10 +1,12 @@
 package com.jamesward.soness
 
 import com.jamesward.soness.dev.GoalRun
+import com.jamesward.zio_evals.EvalRecords
 import zio.*
 import zio.http.Client
 import zio.json.*
 import zio.json.ast.Json
+import zio.schema.{Schema, derived}
 import zio.test.*
 
 import java.nio.file.{Files, Path, StandardOpenOption}
@@ -102,17 +104,13 @@ object CoordinationEvalSpec extends ZIOSpecDefault:
         _       <- record(arm, s)
       yield arm -> s
 
+  /** A sample's record in `target/evals/coordination.jsonl`. */
+  final case class Record(at: java.time.Instant, eval: String, arm: String, label: Option[String], passed: Boolean,
+      checks: Map[String, Boolean], wallMs: Long, decisions: Int, decisionTokens: Long, llmCalls: Int, llmTokens: Long,
+      staleEdits: Int, failedCalls: Int, noted: Int, judged: Int, urgent: Int, stopped: Int, endings: List[String]) derives Schema
+
   private def record(arm: String, s: Sample): Task[Unit] =
-    val line = Json.Obj(
-      "at" -> Json.Str(java.time.Instant.now.toString), "eval" -> Json.Str("coordination"), "arm" -> Json.Str(arm),
-      "label" -> sys.env.get("SONESS_EVAL_LABEL").fold[Json](Json.Null)(Json.Str(_)), "passed" -> Json.Bool(s.passed),
-      "checks" -> Json.Obj(Chunk.from(s.checks.map((k, ok) => k -> Json.Bool(ok)))), "wallMs" -> Json.Num(s.wallMs),
-      "decisions" -> Json.Num(s.decisions), "decisionTokens" -> Json.Num(s.decisionTokens), "llmCalls" -> Json.Num(s.llmCalls),
-      "llmTokens" -> Json.Num(s.llmTokens), "staleEdits" -> Json.Num(s.stale), "failedCalls" -> Json.Num(s.failed),
-      "noted" -> Json.Num(s.heard.noted), "judged" -> Json.Num(s.heard.judged), "urgent" -> Json.Num(s.heard.urgent),
-      "stopped" -> Json.Num(s.heard.stopped), "endings" -> Json.Arr(Chunk.from(s.endings.map(Json.Str(_))))).toJson
-    ZIO.attemptBlocking:
-      val dir = Path.of("target", "evals")
-      Files.createDirectories(dir)
-      Files.writeString(dir.resolve("coordination.jsonl"), line + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND)
-    .unit
+    Clock.instant.flatMap: at =>
+      EvalRecords.append("coordination", Record(at, "coordination", arm, sys.env.get("SONESS_EVAL_LABEL"), s.passed, s.checks.toMap,
+        s.wallMs, s.decisions, s.decisionTokens, s.llmCalls, s.llmTokens, s.stale, s.failed, s.heard.noted, s.heard.judged,
+        s.heard.urgent, s.heard.stopped, s.endings))

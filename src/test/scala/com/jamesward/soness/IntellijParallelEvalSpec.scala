@@ -3,7 +3,6 @@ package com.jamesward.soness
 import com.jamesward.soness.IntellijSession.{Call, Turn}
 import zio.*
 import zio.json.*
-import zio.json.ast.Json
 import zio.process.Command
 import zio.test.*
 
@@ -404,15 +403,14 @@ object IntellijParallelEvalSpec extends ZIOSpecDefault:
                          total    = turn.metric("latencyMs").flatMap(_.asNumber).map(_.value.longValue).getOrElse(0L)
                          line     = timeline(turn.calls, total, task.parts)
                          estimate = line.parallelEstimate(task.parts.map(_._1))
-                         extra    = Json.Obj(
-                                      "parts" -> Json.Obj(Chunk.from(parts.map(p => p.part -> Json.Bool(p.passed)))),
-                                      "timeline" -> Json.Obj(Chunk.from(line.byArea.map((a, ms, n) => a -> Json.Obj("ms" -> Json.Num(ms), "calls" -> Json.Num(n))))),
-                                      "parallelEstimateMs" -> Json.Num(estimate),
-                                      "loops" -> Json.Obj(Chunk.from(loops(turn.calls).spans.map((l, a, b, c) =>
-                                        l -> Json.Obj("startMs" -> Json.Num(a), "endMs" -> Json.Num(b), "calls" -> Json.Num(c))))),
+                         extra    = IntellijSession.ParallelExtra(
+                                      parts.map(p => p.part -> p.passed).toMap,
+                                      line.byArea.map((a, ms, n) => a -> IntellijSession.AreaTime(ms, n)).toMap,
+                                      Some(estimate),
+                                      loops(turn.calls).spans.map((l, a, b, c) => l -> IntellijSession.LoopSpan(a, b, c)).toMap,
                                     )
                          _       <- IntellijSession.record("parallel-tasks", task.name, ide, turn,
-                                      checks ++ parts.map(p => s"${p.part}: ${p.detail}" -> p.passed), arm.name, extra)
+                                      checks ++ parts.map(p => s"${p.part}: ${p.detail}" -> p.passed), arm.name, Some(extra))
                          _       <- Console.printLine(report(task, arm.name, n, turn, parts, checks, line, estimate))
                        yield ()
       yield assertCompletes

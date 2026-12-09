@@ -3,9 +3,12 @@ package com.jamesward.soness
 import com.jamesward.soness.AcpSubprocess.str
 import com.jamesward.soness.IntellijSession.*
 import java.nio.file.{Files, Path}
+import com.jamesward.zio_evals.EvalRecords
 import zio.*
 import zio.json.*
 import zio.json.ast.Json
+import zio.schema.{Schema, derived}
+import zio.schema.annotation.fieldName
 import zio.test.*
 
 /**
@@ -16,6 +19,10 @@ import zio.test.*
  * `target/evals/interjection-tasks.jsonl`. Needs `TYPESAFE_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK` and `BEDROCK_MODEL_ID`.
  */
 object InterjectionTaskEvalSpec extends ZIOSpecDefault:
+
+  /** A case's record in `target/evals/interjection-tasks.jsonl`. */
+  final case class Record(label: String, @fieldName("case") name: String, route: Option[String], passed: Boolean, latencyMs: Long,
+      toolCalls: Int, checks: Map[String, Boolean]) derives Schema
 
   private val bug = IntellijTaskEvalSpec.tasks.head
 
@@ -81,13 +88,8 @@ object InterjectionTaskEvalSpec extends ZIOSpecDefault:
                                       s"${if checks.forall(_._2) then "PASS" else "FAIL"} ${c.name} [#$n] in ${ms}ms; routed ${r.route.getOrElse("?")}; " +
                                         s"calls ${r.calls.mkString(", ")}\n" + checks.map((k, ok) => s"     ${if ok then "✓" else "✗"} $k").mkString("\n") +
                                         r.answers.map(a => s"\n     answer: ${a.take(300).replace("\n", " ")}").mkString)
-                         _       <- ZIO.attempt:
-                                      val file = Path.of("target/evals/interjection-tasks.jsonl")
-                                      Files.createDirectories(file.getParent)
-                                      val line = Json.Obj("label" -> Json.Str(label), "case" -> Json.Str(c.name), "route" -> Json.Str(r.route.getOrElse("")),
-                                        "passed" -> Json.Bool(checks.forall(_._2)), "latencyMs" -> Json.Num(ms), "toolCalls" -> Json.Num(r.calls.size),
-                                        "checks" -> Json.Obj(checks.map((k, ok) => k -> (Json.Bool(ok): Json))*))
-                                      Files.writeString(file, line.toJson + "\n", java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND)
+                         _       <- EvalRecords.append("interjection-tasks", InterjectionTaskEvalSpec.Record(label, c.name,
+                                      r.route, checks.forall(_._2), ms, r.calls.size, checks.toMap))
                        yield checks.forall(_._2)
           _       <- Console.printLine(s"interjections: ${results.count(identity)}/${results.size} passed")
         yield assertTrue(results.count(identity) * 3 >= results.size * 2)

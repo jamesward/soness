@@ -21,9 +21,9 @@ libraryDependencies ++= Seq(
   "com.jamesward" %% "zio-bedrock"   % "0.2.0",
   "com.jamesward" %% "zio-http-mcp"  % "0.16.2",
   "com.jamesward" %% "zio-decisions" % "0.2.0",
-  "com.jamesward" %% "zio-evals"     % "0.4.0" % Test,
+  "com.jamesward" %% "zio-evals"     % "0.5.0" % Test,
   // zio-evals' trajectory inspector (`./sbta inspector`; `TrajectoriesSpec` checks the trajectories with its index)
-  "com.jamesward" %% "zio-evals-inspector" % "0.4.0" % Test,
+  "com.jamesward" %% "zio-evals-inspector" % "0.5.0" % Test,
 )
 
 libraryDependencies ++= Seq(
@@ -48,7 +48,14 @@ fork := true
 
 // Load .env variables for tests using sbt-dotenv
 Test / envFileName := ".env"
-Test / envVars := (Test / envFromFile).value
+// and `target/eval.env`, while it's there: one eval run's settings (the development build's eval gate, `dev.Improve`)
+Test / envVars := Def.uncached {
+  val run = baseDirectory.value / "target" / "eval.env"
+  val settings =
+    if (run.exists) IO.readLines(run).flatMap(_.split("=", 2) match { case Array(k, v) => Some(k.trim -> v); case _ => None }).toMap
+    else Map.empty[String, String]
+  (Test / envFromFile).value ++ settings
+}
 
 javaOptions ++= Seq(
   "--enable-native-access=ALL-UNNAMED",
@@ -62,6 +69,8 @@ Test / mainClass := None
 // evals' (beside their logs, `AcpSubprocess.debugEnv`): `./sbta inspector`
 Test / run / mainClass := Some("com.jamesward.zio_evals.inspector.TrajectoryInspector")
 // (`runMain`: the thin client's `Test/run` forked without a source dependency's classes)
+// Tools for iterating on soness (`dev.tools.Tools`): `./sbta "tools <command> …"`
+addCommandAlias("tools", "Test/runMain com.jamesward.soness.dev.tools.Tools")
 addCommandAlias("inspector", "Test/runMain com.jamesward.zio_evals.inspector.TrajectoryInspector target/trajectories target/evals/logs")
 
 // The subprocess specs launch soness's Main on the runtime classpath, and test fixtures (the stdio MCP server

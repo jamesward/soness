@@ -4,6 +4,8 @@ import com.jamesward.zio_decisions.{DecisionModel, Decisions}
 import com.jamesward.zio_decisions.typesafe.TypeSafe
 import com.jamesward.zio_decisions.orchestration.Interjection
 import com.jamesward.zio_decisions.orchestration.Interjection.{Route, Running}
+import com.jamesward.zio_evals.EvalRecords
+import zio.schema.{Schema, derived}
 import zio.*
 import zio.http.Client
 import zio.json.*
@@ -78,7 +80,7 @@ object InterjectionEvalSpec extends ZIOSpecDefault:
     case Route.StopProcess(_) => "stop process"
 
   private final case class Record(label: String, name: String, expected: String, routes: List[String], correct: Int, samples: Int,
-      jevInputTokens: Long, latencyMs: Long) derives JsonCodec
+      jevInputTokens: Long, latencyMs: Long) derives Schema
 
   private val jev: ZLayer[Client, Throwable, DecisionModel] =
     // unset, the eval is skipped; the layer is built anyway
@@ -107,11 +109,7 @@ object InterjectionEvalSpec extends ZIOSpecDefault:
         total    = records.map(_.correct).sum
         all      = records.map(_.samples).sum
         _       <- Console.printLine(s"accuracy $total/$all (${byKind.mkString(", ")}); jev ${records.map(_.jevInputTokens).sum / all} input tokens and ${records.map(_.latencyMs).sum / all} ms per route")
-        _       <- ZIO.attempt:
-                     val file = java.nio.file.Path.of("target/evals/interjections.jsonl")
-                     java.nio.file.Files.createDirectories(file.getParent)
-                     java.nio.file.Files.writeString(file, records.map(_.toJson).mkString("", "\n", "\n"),
-                       java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND)
+        _       <- EvalRecords.append("interjections", records.toList, EvalRecords.DefaultDir)
       yield assertTrue(total >= all * 8 / 10)
     } @@ TestAspect.ifEnvSet("TYPESAFE_API_KEY") @@ TestAspect.timeout(10.minutes) @@ TestAspect.withLiveClock @@ TestAspect.withLiveSystem,
   ).provideShared(Client.default, jev)

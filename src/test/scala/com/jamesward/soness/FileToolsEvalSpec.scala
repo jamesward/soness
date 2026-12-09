@@ -1,10 +1,12 @@
 package com.jamesward.soness
 
 import com.jamesward.soness.dev.GoalRun
+import com.jamesward.zio_evals.EvalRecords
 import zio.*
 import zio.http.Client
 import zio.json.*
 import zio.json.ast.Json
+import zio.schema.{Schema, derived}
 import zio.test.*
 
 import java.nio.file.{Files, Path, StandardOpenOption}
@@ -75,6 +77,10 @@ object FileToolsEvalSpec extends ZIOSpecDefault:
   final case class Sample(task: String, answered: Boolean, shellCalls: Int, fileShellCalls: Int, tools: List[String],
       answer: String, ms: Long)
 
+  /** A sample's record in `target/evals/file-tools.jsonl`. */
+  final case class Record(at: java.time.Instant, task: String, label: Option[String], answered: Boolean, shellCalls: Int,
+      fileShellCalls: Int, tools: List[String], ms: Long, answer: String) derives Schema
+
   private def project: ZIO[Scope, Throwable, Path] =
     for
       root <- ZIO.acquireRelease(ZIO.attemptBlocking(Files.createTempDirectory("file-tools")))(d =>
@@ -107,15 +113,8 @@ object FileToolsEvalSpec extends ZIOSpecDefault:
         _        <- Console.printLine(f"${if s.answered && s.shellCalls == 0 then "PASS" else "FAIL"} ${task.name}%-20s #$n " +
                       f"answer ${if s.answered then "✓" else "✗"}  shell calls ${s.shellCalls} (${s.fileShellCalls} file tasks)  " +
                       f"tools ${s.tools.mkString(", ")}  ${s.ms / 1000}s")
-        _        <- ZIO.attemptBlocking:
-                      Files.createDirectories(Path.of("target/evals"))
-                      Files.writeString(Path.of("target/evals/file-tools.jsonl"), Json.Obj(
-                        "at" -> Json.Str(java.time.Instant.now.toString), "task" -> Json.Str(task.name),
-                        "label" -> sys.env.get("SONESS_EVAL_LABEL").fold[Json](Json.Null)(Json.Str(_)),
-                        "answered" -> Json.Bool(s.answered), "shellCalls" -> Json.Num(s.shellCalls),
-                        "fileShellCalls" -> Json.Num(s.fileShellCalls), "tools" -> Json.Arr(Chunk.from(s.tools.map(Json.Str(_)))),
-                        "ms" -> Json.Num(s.ms), "answer" -> Json.Str(answer.take(3000))).toJson + "\n",
-                        StandardOpenOption.CREATE, StandardOpenOption.APPEND)
+        _        <- EvalRecords.append("file-tools", Record(ended, task.name, sys.env.get("SONESS_EVAL_LABEL"), s.answered, s.shellCalls,
+                      s.fileShellCalls, s.tools, s.ms, answer.take(3000)))
       yield s
 
   def spec = suite("file tools")(

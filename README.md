@@ -457,8 +457,8 @@ configuration and their own tools (shell included, permissions allowed), on a te
 `IntellijEvalSpec` writes `target/evals/intellij-prompts.jsonl` the same way. With the real IDE it edits the IDE's project, resetting it
 through the IDE's own tools before each sample.
 
-`JevDecisionEvalSpec` is the fast loop for orchestration decisions: Jev requests captured from eval runs' debug logs
-(`scripts/capture-jev-decisions.py <out.jsonl> <log>...` into `src/test/resources/jev-decisions/`), each labelled by what
+`JevDecisionEvalSpec` is the fast loop for orchestration decisions: Jev requests captured from eval runs' trajectories
+(`./sbta "tools capture-decisions <out.jsonl> <path>…"` into `src/test/resources/jev-decisions/`), each labelled by what
 its run's own output showed (did the draft's part pass; did a check show the work working; do most failures share one
 cause), replayed against the real Jev in a few seconds, with the accuracy per kind. A kind whose question the code
 builds (`shared-cause`) is rebuilt with today's question, so a change to it is measured there before an eval run.

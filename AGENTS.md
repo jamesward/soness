@@ -84,8 +84,16 @@ facts and exceptions.
   `watch_trajectories` are the development build's too (`dev.Transcripts`, an `Extension` for sessions on a soness
   clone; `TranscriptTools`, `Watch` and `TrajectoryView` in `dev/`), as are self-improvement's and `GoalRun`'s
   evidence; production soness has no transcript tools. An eval run's trajectories (`SONESS_EVAL_LOG`) are in the
-  directory of the log's name without `.log` (`AcpSubprocess.debugEnv`). Being ported:
-  the Python scripts (to Scala test code), then the debug log goes. `TrajectoriesSpec` checks the recording.
+  directory of the log's name without `.log` (`AcpSubprocess.debugEnv`). `TrajectoriesSpec` checks the recording.
+- Tools for iterating on soness are Scala test code, not scripts: `./sbta "tools <command> …"` (`dev.tools.Tools`, a
+  test main; `ToolsSpec` checks them) reads the trajectories and the evals' records:
+  - `diagnose <path>`: each task's `Transcript.diagnose` (failures, repeats, course corrections, rewritten replies, time);
+  - `summary <label-prefix>`: the parallel-tasks eval's runs by label and task (parts passed, time, Jev and LLM calls);
+  - `capture-behavior`, `capture-decisions`, `capture-writings`: fixtures for `LlmBehaviorSpec`, `JevDecisionEvalSpec`
+    and `WritingContextEvalSpec`.
+
+  A path is a session's trajectory file or a directory of them (`target/trajectories`, an eval run's
+  `target/evals/logs/<label>`). Add a command there rather than a script.
 - Production code tells what happens through `Activity` (task start and end, tool calls, model exchanges with their
   requests and responses, ACP messages); the development build's `Trajectories.layer` records it as ATIF, with what
   ATIF has no field for in `extra` (each exchange whole, call and result times, turn metrics, the session's ACP
@@ -141,8 +149,8 @@ agents do, through `idea stdioMcpServer` with `IJ_MCP_SERVER_PORT` and `IJ_MCP_S
   `SONESS_EVAL_LABEL` set and `SONESS_EVAL_SAMPLES` of 3 or more, and compare the records in
   `target/evals/intellij-tasks.jsonl` (pass rate, Jev and LLM calls and tokens, latency and its split).
 - Strange LLM behavior met in an eval (prose instead of a call, malformed or repeated arguments, runaway output) gets a
-  reproducer: capture the exchange from the run's debug log with `scripts/capture-llm-behavior.py <log> <name>
-  <description> <checks> [--tool T] [--match TEXT] [--no-call] [--observed TEXT]` into
+  reproducer: capture the exchange from the run's trajectories with `./sbta "tools capture-behavior <path> <name>
+  <description> <checks> [--tool T] [--match TEXT] [--no-call] [--observed TEXT]"` into
   `src/test/resources/llm-behaviors/`, add a check to `LlmBehaviorSpec` if none fits, and iterate on the prompt or
   protocol against `testOnly *LlmBehaviorSpec` (seconds, not an eval run; `SONESS_LLM_BEHAVIORS`,
   `SONESS_LLM_BEHAVIOR_SAMPLES`, `SONESS_LLM_BEHAVIOR_MODEL`). It's paid and fails while a behavior persists.
@@ -150,9 +158,9 @@ agents do, through `idea stdioMcpServer` with `IJ_MCP_SERVER_PORT` and `IJ_MCP_S
   zio-decisions' `AgentLoopSpec` with a mocked Jev); `JevDecisionEvalSpec` and `LlmBehaviorSpec` (real models on
   captured requests, seconds); `IntellijParallelEvalSpec` with `SONESS_PARALLEL_TASKS=katas,easyracer`,
   `SONESS_EASYRACER_SCENARIOS=1,2,4`, `SONESS_EVAL_TURN_MINUTES=5` and a debug log (`SONESS_EVAL_LOG`), about 15
-  minutes for 3 samples; the 11-scenario run only to confirm. After each run, `scripts/diagnose-run.py <log>` (tool
-  failures, repeated calls, course corrections, rewritten replies) says where it went wrong, and
-  `scripts/replay-arguments.py <log> <efforts>` replays its argument writing (reasoning effort, latency, tokens).
+  minutes for 3 samples (the eval gate's quick eval, `Improve.quickEval`); the 11-scenario run only to confirm. After
+  each run, `./sbta "tools diagnose target/evals/logs/<label>"` says where it went wrong, and `./sbta "tools summary
+  <label>"` compares runs.
 - Self-improvement is the development build's, not production's: `Test / stage` stages
   `target/out/jvm/scala-3.10.1/soness/test-stage/bin/soness-dev`, which is soness with the `SelfImprovement` extension
   (`src/test/scala/com/jamesward/soness/dev/`). Production soness (`stage`) ships none of it; the agent offers
@@ -172,7 +180,9 @@ agents do, through `idea stdioMcpServer` with `IJ_MCP_SERVER_PORT` and `IJ_MCP_S
     edits stay in the files, its verdict saying why:
     1. it changes code, not only comments, and adds a test;
     2. the offline `testFull` passes (through this checkout's own sbt server);
-    3. the quick eval doesn't regress against the baseline (unless `eval` is false).
+    3. the quick eval (`Improve.quickEval`) doesn't regress against the baseline (unless `eval` is false). It runs
+       through this checkout's sbt server too, its settings in `target/eval.env` for that run (build.sbt adds them
+       to `Test / envVars`), so the server needs the eval's credentials.
     Each round's request, change, outputs and verdict are in `target/improve/`. Everything works on the files live,
     in place: no copies, worktrees or branches, nothing set aside, put back or reverted. A round's change is its own
     task's edits, read from the project's event log (`FileChanged`), so others' edits to the same files meanwhile
@@ -198,13 +208,12 @@ agents do, through `idea stdioMcpServer` with `IJ_MCP_SERVER_PORT` and `IJ_MCP_S
   `CoordinationEvalSpec` (two sessions on one file; only with `SONESS_EVAL_COORDINATION=true`, a few minutes a
   sample; records in
   `target/evals/coordination.jsonl`). Both need only a decision model's key and a writer (OpenAI and Kiro do).
-- Kiro's writing latency: `scripts/kiro-timing.py <debug log>` splits a run's Kiro writings into time to Kiro's
-  first update, reasoning, answer streaming and the turn's end; `KiroLatencySpec` (only with
+- Kiro's writing latency: `KiroLatencySpec` (only with
   `SONESS_EVAL_KIRO_LATENCY=true`, about 2 minutes; `SONESS_KIRO_ARMS`, default `opus,sonnet,haiku,opus-low`) measures
   Kiro's spin-up (launch, `initialize`, `session/new`, `set_mode`) and small and large writings per model and effort.
 - What the writer's prompts carry (`WritingPrompts`: no agent instructions; the last 2 steps' results to 20,000
   characters, older ones to 4,000) was chosen with `WritingContextEvalSpec`: real writings
-  (`scripts/capture-writings.py <out.jsonl> <log>...`, into `target/writings/writings.jsonl`; they hold the run's code,
+  (`./sbta "tools capture-writings target/writings/writings.jsonl <path>…"`; they hold the run's code,
   so they stay out of git) replayed through Kiro whole and with parts cut, each answer judged by the decision model
   (`full2`, the whole prompt again, is the noise). Only with `SONESS_EVAL_WRITING_CONTEXT=true`, about 30 minutes;
   records in `target/evals/writing-context.jsonl`.

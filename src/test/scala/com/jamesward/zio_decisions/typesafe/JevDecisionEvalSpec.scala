@@ -14,7 +14,7 @@ import scala.jdk.CollectionConverters.*
 
 /**
  * Jev's orchestration decisions, replayed in seconds: each fixture in `src/test/resources/jev-decisions/` is one Jev
- * request soness made in an eval run (captured with `scripts/capture-jev-decisions.py`), with one question and the
+ * request soness made in an eval run (captured with `./sbta "tools capture-decisions …"`), with one question and the
  * answer the run's own outputs show was right (did the draft's part pass, did a check show the work working, do the
  * failures share a cause). The spec sends each again, `SONESS_EVAL_SAMPLES` times (default 1), and reports accuracy
  * per kind of decision, with the questions that went wrong. A change to how a question is put, or to what its state
@@ -24,7 +24,7 @@ import scala.jdk.CollectionConverters.*
  */
 object JevDecisionEvalSpec extends ZIOSpecDefault:
 
-  final case class Fixture(kind: String, question: String, expected: Boolean, body: Json.Obj) derives JsonDecoder
+  final case class Fixture(kind: String, question: String, expected: Boolean, body: Json.Obj) derives JsonCodec
 
   private val fixtures: Task[List[Fixture]] =
     ZIO.attemptBlocking:

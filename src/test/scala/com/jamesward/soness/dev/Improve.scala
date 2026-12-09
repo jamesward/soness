@@ -5,6 +5,8 @@ import com.jamesward.soness.{EventLog, LocalTools, SourceDependencies}
 import zio.*
 import zio.json.*
 import zio.json.ast.Json
+import zio.schema.{Schema, derived}
+import com.jamesward.zio_evals.EvalRecords
 
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
@@ -143,10 +145,33 @@ object Improve:
     """(\d+) tests passed\. (\d+) tests failed""".r.findAllMatchIn(output).toList.lastOption.map(m => m.group(1).toInt -> m.group(2).toInt)
 
   /** An eval label's parts passed and run, from the evals' records. */
-  def evalParts(records: List[String], label: String): (Int, Int) =
-    records.flatMap(_.fromJson[Json.Obj].toOption).filter(_.get("label").flatMap(_.asString).contains(label))
-      .flatMap(_.get("extra").flatMap(_.asObject).flatMap(_.get("parts")).flatMap(_.asObject).toList)
-      .foldLeft((0, 0))((acc, parts) => (acc._1 + parts.fields.count(_._2.asBoolean.contains(true)), acc._2 + parts.fields.size))
+  /** What the eval gate reads of a parallel-tasks record (`IntellijSession.TaskRecord`): its label and its parts. */
+  final case class PartsRecord(label: Option[String] = None, extra: Option[PartsOf] = None) derives Schema
+  final case class PartsOf(parts: Map[String, Boolean] = Map.empty) derives Schema
+
+  /** Where the build reads one eval run's settings, on top of `.env` (build.sbt). */
+  val EvalEnvFile = "target/eval.env"
+
+  /** The quick eval: the parallel-tasks eval's parts test. */
+  val QuickEvalCommand = """testOnly com.jamesward.soness.IntellijParallelEvalSpec -- -t "tasks with independent parts""""
+
+  /**
+   * The quick eval's settings, labelled `label`: katas (6 parts, 1 s tests) and easyracer's scenarios 1, 2 and 4 (on a warm
+   * scenario server), 2 samples, 5-minute turns; a debug log and trajectories in `target/evals/logs/<label>`. About 10 minutes.
+   */
+  def quickEval(label: String, root: Path): Map[String, String] = Map(
+    "SONESS_EVAL_LABEL" -> label, "SONESS_EVAL_SAMPLES" -> "2", "SONESS_PARALLEL_TASKS" -> "katas,easyracer",
+    "SONESS_EASYRACER_SCENARIOS" -> "1,2,4", "SONESS_EVAL_TURN_MINUTES" -> "5",
+    "SONESS_EVAL_LOG" -> root.resolve(s"target/evals/logs/$label.log").toString,
+  )
+
+  /** Settings as an env file: a `NAME=value` line each. */
+  def envFile(settings: Map[String, String]): String = settings.toList.sorted.map((k, v) => s"$k=$v\n").mkString
+
+  /** How many of `label`'s parts passed, of how many. */
+  def evalParts(records: List[PartsRecord], label: String): (Int, Int) =
+    records.filter(_.label.contains(label)).flatMap(_.extra).map(_.parts)
+      .foldLeft((0, 0))((acc, parts) => (acc._1 + parts.count(_._2), acc._2 + parts.size))
 
   /** `text` single-quoted for bash. */
   def quote(text: String): String = "'" + text.replace("'", "'\\''") + "'"
@@ -235,17 +260,22 @@ object Improve:
     /** The quick eval of the project as the round left it, against the baseline label's: within 5% of its parts rate. */
     private def evaluated(o: Options, round: Round, files: List[String], counts: String): Task[Verdict] =
       val label = s"self-${round.out.getFileName}"
-      val records = root.resolve("target/evals/parallel-tasks.jsonl")
       for
-        ran     <- sh(root, s"bash scripts/quick.sh ${quote(label)} boundCalls,noRepeats,correct,batch 2", 3600)
+        // through the project's own sbt server, its settings in `target/eval.env` for that run (the build reads it, see
+        // build.sbt); the credentials are the server's own
+        env      = root.resolve(EvalEnvFile)
+        ran     <- ZIO.acquireReleaseWith(ZIO.attemptBlocking(Files.writeString(env, envFile(quickEval(label, root)), UTF_8)))(_ =>
+                     ZIO.attemptBlocking(Files.deleteIfExists(env)).ignoreLogged)(_ => sh(root, s"./sbta ${quote(QuickEvalCommand)}", 3600))
         _       <- write(round.out.resolve("eval.out"), ran._2)
-        lines   <- ZIO.attemptBlocking(if Files.exists(records) then Files.readAllLines(records, UTF_8).toArray.toList.map(_.toString) else Nil)
-        now      = evalParts(lines, label)
-        before   = evalParts(lines, o.baseline.getOrElse("q-numfix"))
+        records <- EvalRecords.read[PartsRecord]("parallel-tasks", root.resolve(EvalRecords.DefaultDir))
+        now      = evalParts(records, label)
+        before   = evalParts(records, o.baseline.getOrElse("q-numfix"))
         rate     = (p: (Int, Int)) => if p._2 == 0 then 0.0 else p._1.toDouble / p._2
         // the eval's trajectories, beside its log (`AcpSubprocess.debugEnv`)
         trajectories = root.resolve(s"target/evals/logs/$label")
         next    <- ZIO.attemptBlocking(Option.when(Files.isDirectory(trajectories))(trajectories))
-        result   = if now._2 > 0 && rate(now) >= rate(before) - 0.05 then s"accepted: eval ${now._1}/${now._2} (baseline ${before._1}/${before._2})$counts"
+        result   = if now._2 == 0 then s"rejected: the eval didn't run, no records labelled $label (sbt's server needs " +
+                     "TYPESAFE_API_KEY, AWS_BEARER_TOKEN_BEDROCK and BEDROCK_MODEL_ID)"
+                   else if rate(now) >= rate(before) - 0.05 then s"accepted: eval ${now._1}/${now._2} (baseline ${before._1}/${before._2})$counts"
                    else s"rejected: the eval regressed, ${now._1}/${now._2} (baseline ${before._1}/${before._2})"
       yield Verdict(result, next, files = files)

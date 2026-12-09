@@ -2,17 +2,19 @@ package com.jamesward.soness
 
 import com.jamesward.zio_decisions.orchestration.Judge
 import com.jamesward.zioacp.AgentCommand
+import com.jamesward.zio_evals.EvalRecords
 import zio.*
 import zio.http.Client
 import zio.json.*
 import zio.json.ast.Json
+import zio.schema.{Schema, derived}
 import zio.test.*
 
 import java.nio.file.{Files, Path, StandardOpenOption}
 
 /**
  * How much of the writer's context argument filling and replies need: real writings (prompts soness sent Kiro, from
- * debug logs: `scripts/capture-writings.py`, `SONESS_WRITINGS`, default `target/writings/writings.jsonl`) replayed
+ * trajectories: `./sbta "tools capture-writings …"`, `SONESS_WRITINGS`, default `target/writings/writings.jsonl`) replayed
  * through Kiro (its default model) whole and with parts of the context cut ([[WritingContextEvalSpec.variants]]),
  * each cut's answer judged by the decision model against the whole prompt's: the same call (arguments), the same
  * findings (replies). `full2` (the whole prompt again) is the noise floor: what agreement two writings of one prompt
@@ -26,7 +28,7 @@ object WritingContextEvalSpec extends ZIOSpecDefault:
 
   private val on = if sys.env.get("SONESS_EVAL_WRITING_CONTEXT").contains("true") then TestAspect.identity else TestAspect.ignore
 
-  final case class Writing(id: String, kind: String, tool: Option[String], prompt: String, answer: String, log: String) derives JsonDecoder
+  final case class Writing(id: String, kind: String, tool: Option[String], prompt: String, answer: String, log: String) derives JsonCodec
 
   // ---------- the prompt's sections, as WritingPrompts renders them ----------
 
@@ -159,6 +161,10 @@ object WritingContextEvalSpec extends ZIOSpecDefault:
 
   final case class Result(writing: Writing, variant: String, chars: Int, ms: Long, answer: String, agrees: Option[Double])
 
+  /** A judged writing's record in `target/evals/writing-context.jsonl`. */
+  final case class Record(at: java.time.Instant, id: String, kind: String, tool: Option[String], variant: String, chars: Int,
+      ms: Long, agrees: Option[Double], answer: String, label: Option[String]) derives Schema
+
   def spec = suite("writing context")(
     test("the sections of a prompt as WritingPrompts renders them, and the cuts") {
       val p = "You fill in…\n\nUser request:\nfix it\n" + ProjectStart + "Earlier work in this session (x):\n- a\n\nProject directory: /p\n" +
@@ -192,12 +198,9 @@ object WritingContextEvalSpec extends ZIOSpecDefault:
           model   <- ZIO.fromOption(models.headOption).orElseFail(IllegalStateException("no decision model is configured"))
           scope   <- ZIO.scope
           // `SONESS_WRITING_REJUDGE=<label>`: that run's answers judged again, nothing written
-          earlier <- ZIO.foreach(sys.env.get("SONESS_WRITING_REJUDGE").filter(_.nonEmpty))(label => ZIO.attemptBlocking(
-                       Files.readAllLines(Path.of("target/evals/writing-context.jsonl")).toArray.toList.map(_.toString)
-                         .flatMap(_.fromJson[Json.Obj].toOption).filter(_.get("label").flatMap(_.asString).contains(label))
-                         .map(o => (o.get("id").flatMap(_.asString).get, o.get("variant").flatMap(_.asString).get) ->
-                           (o.get("answer").flatMap(_.asString).getOrElse(""), o.get("ms").flatMap(_.asNumber).map(_.value.longValue).getOrElse(0L)))
-                         .toMap))
+          earlier <- ZIO.foreach(sys.env.get("SONESS_WRITING_REJUDGE").filter(_.nonEmpty))(label =>
+                       EvalRecords.read[Record]("writing-context").map(_.filter(_.label.contains(label))
+                         .map(r => (r.id, r.variant) -> (r.answer, r.ms)).toMap))
           writer  <- AcpWriter.make("kiro", AgentCommand("kiro-cli", List("acp")), scope, WritingPrompts())
           _       <- writer.warm.when(earlier.isEmpty)
           written <- ZIO.foreachPar(for w <- ws; (n, f) <- chosen yield (w, n, f(w.prompt)))((w, n, p) =>
@@ -209,14 +212,9 @@ object WritingContextEvalSpec extends ZIOSpecDefault:
                          case _                  => ZIO.succeed(Some(0.0))
                        agrees.catchAll(_ => ZIO.none).map(a => Result(w, n, c, r.fold(_ => -1L, _._2), r.fold(e => s"error: ${e.getMessage}", _._1), a))
                      .withParallelism(8)
-          _       <- ZIO.attemptBlocking:
-                       Files.createDirectories(Path.of("target/evals"))
-                       Files.write(Path.of("target/evals/writing-context.jsonl"), results.map(r => Json.Obj(
-                         "at" -> Json.Str(java.time.Instant.now.toString), "id" -> Json.Str(r.writing.id), "kind" -> Json.Str(r.writing.kind),
-                         "tool" -> r.writing.tool.fold[Json](Json.Null)(Json.Str(_)), "variant" -> Json.Str(r.variant), "chars" -> Json.Num(r.chars),
-                         "ms" -> Json.Num(r.ms), "agrees" -> r.agrees.fold[Json](Json.Null)(Json.Num(_)), "answer" -> Json.Str(r.answer),
-                         "label" -> sys.env.get("SONESS_EVAL_LABEL").fold[Json](Json.Null)(Json.Str(_))).toJson + "\n").mkString.getBytes,
-                         StandardOpenOption.CREATE, StandardOpenOption.APPEND)
+          at      <- Clock.instant
+          _       <- EvalRecords.append("writing-context", results.map(r => Record(at, r.writing.id, r.writing.kind, r.writing.tool,
+                       r.variant, r.chars, r.ms, r.agrees, r.answer, sys.env.get("SONESS_EVAL_LABEL"))).toList, EvalRecords.DefaultDir)
           full     = results.filter(_.variant == "full").map(r => r.writing.id -> r.chars).toMap
           _       <- Console.printLine(s"${ws.size} writings (${ws.count(_.kind == "reply")} replies); judged good, worse/better than full " +
                        "(full judged good, the cut not; and the other way), characters saved, median time")

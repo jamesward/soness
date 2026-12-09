@@ -46,6 +46,15 @@ object TrajectoryView:
     trajectory(file).flatMap(t => ZIO.fromEither(traverse(t.subagentTrajectories)(turn)).mapError(e => IllegalArgumentException(s"$file: $e")))
       .map(_.toVector)
 
+  /** Every exchange with a model (Jev's, Bedrock's, a writer's) recorded in `file`'s trajectories: the session's, its tasks' and their parts', in the order of their steps. */
+  def exchanges(file: Path): zio.Task[List[Extra.Exchange]] =
+    def all(t: Trajectory): Either[String, List[Extra.Exchange]] =
+      for
+        own   <- traverse(t.steps.toList.collect { case a: Step.Agent => a })(s => extra[Extra.Step](s.extra, s"step ${s.stepId}").map(_.toList.flatMap(_.exchanges)))
+        below <- traverse(t.subagentTrajectories)(all)
+      yield own.flatten ++ below.flatten
+    trajectory(file).flatMap(t => ZIO.fromEither(all(t)).mapError(e => IllegalArgumentException(s"$file: $e")))
+
   /** Every task's turn at `path`. */
   def turns(path: Path): zio.Task[Vector[Transcript.Turn]] =
     files(path).flatMap(ZIO.foreach(_)(read)).map(_.flatten.toVector)

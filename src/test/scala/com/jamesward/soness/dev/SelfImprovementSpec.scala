@@ -6,6 +6,7 @@ import com.jamesward.zio_decisions.orchestration.AgentLoop.Document
 import com.jamesward.zio_decisions.orchestration.Interjection
 import com.jamesward.zioacp.{AcpAgent, AcpClient, Transport}
 import com.jamesward.zioacp.schema.*
+import com.jamesward.zio_evals.EvalCodecs
 import zio.*
 import zio.http.Client
 import zio.json.ast.Json
@@ -253,9 +254,11 @@ object SelfImprovementSpec extends ZIOSpecDefault:
         project, List(dep))
       val ofDep = Improve.patchOf(List(changed("/m/zio-decisions/src/main/scala/L.scala",
         EventLog.patchOf("/m/zio-decisions/src/main/scala/L.scala", Some("val a = 1\n"), Some("val a = 2\n")))), project, List(dep))
+      // as the records are written, older ones too (a null label, an empty `extra`, fields the gate doesn't read)
       val records = List(
-        """{"label":"q","extra":{"parts":{"a":true,"b":false}}}""", """{"label":"q","extra":{"parts":{"c":true}}}""",
-        """{"label":"other","extra":{"parts":{"d":true}}}""")
+        """{"label":"q","extra":{"parts":{"a":true,"b":false}},"latencyMs":5}""", """{"label":"q","extra":{"parts":{"c":true}}}""",
+        """{"label":"q","extra":{}}""", """{"label":null,"extra":{"parts":{"e":true}}}""", """{"label":"q"}""",
+        """{"label":"other","extra":{"parts":{"d":true}}}""").map(EvalCodecs.decode[Improve.PartsRecord])
       assertTrue(
         Improve.changedFiles(labelled) == Map("src/main/scala/A.scala" -> false, "src/main/scala/B.scala" -> true),
         labelled.contains("+++ b/src/main/scala/B.scala"),
@@ -273,7 +276,8 @@ object SelfImprovementSpec extends ZIOSpecDefault:
         !Improve.isMain("zio-decisions/src/test/scala/LSpec.scala"), Improve.isTest("zio-decisions/src/test/scala/LSpec.scala"),
         Improve.specNames("package a.b\n\nobject XSpec extends ZIOSpecDefault:\nobject Y\n") == List("a.b.XSpec"),
         Improve.testCounts("3 tests passed. 1 tests failed.\n...\n9 tests passed. 0 tests failed.") == Some((9, 0)),
-        Improve.evalParts(records, "q") == (2, 3),
+        records.forall(_.isRight),
+        Improve.evalParts(records.flatMap(_.toOption), "q") == (2, 3),
         Improve.options(Json.Obj("rounds" -> Json.Num(30)), None).isLeft,
         Improve.options(Json.Obj(), None).exists(o => o.evidence.isEmpty && o.rounds == 1 && o.eval),
         Observer.summary("\n## **It repeated a call.**\nmore") == "It repeated a call.",

@@ -14,7 +14,7 @@ import scala.jdk.CollectionConverters.*
 
 /**
  * Reproducers of strange LLM behavior met in the evals: each fixture in `src/test/resources/llm-behaviors/` is one
- * Bedrock exchange soness had (captured from a debug log with `scripts/capture-llm-behavior.py`): the model, the exact
+ * Bedrock exchange soness had (captured from a trajectory with `./sbta "tools capture-behavior …"`, `dev.tools.CaptureBehavior`): the model, the exact
  * request (system prompt, messages, inference config, the tool its arguments are for) and what the model answered. The
  * spec sends the request again, as soness sends it (zio-bedrock's `asJsonObject`, on Mantle a forced tool call),
  * `SONESS_LLM_BEHAVIOR_SAMPLES` times (default 3), and applies the fixture's checks to each answer. It reports how often
@@ -32,10 +32,12 @@ import scala.jdk.CollectionConverters.*
  */
 object LlmBehaviorSpec extends ZIOSpecDefault:
 
-  final case class ToolSpec(name: String, description: String, schema: Json.Obj) derives JsonDecoder
+  final case class ToolSpec(name: String, description: String, schema: Json.Obj) derives JsonCodec
   final case class Captured(system: String, messages: List[String], maxTokens: Option[Int], temperature: Option[Double], tool: ToolSpec)
-      derives JsonDecoder
-  final case class Fixture(name: String, description: String, model: String, checks: List[String], request: Captured) derives JsonDecoder
+      derives JsonCodec
+  /** A fixture, and what the model answered when it was captured (`observed`, for reading: the replay doesn't use it). */
+  final case class Fixture(name: String, description: String, model: String, checks: List[String], request: Captured,
+      observed: Option[Json] = None) derives JsonCodec
 
   /** One answer: the arguments, or why there were none. */
   type Answer = Either[String, Json.Obj]

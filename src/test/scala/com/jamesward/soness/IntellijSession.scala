@@ -1,12 +1,14 @@
 package com.jamesward.soness
 
 import com.jamesward.soness.AcpSubprocess.*
+import com.jamesward.zio_evals.{EvalCodecs, EvalRecords}
 import zio.*
 import zio.json.*
 import zio.json.ast.Json
+import zio.schema.{Schema, derived}
 import zio.stream.{ZPipeline, ZStream}
 
-import java.nio.file.{Files, Path, StandardOpenOption}
+import java.nio.file.Path
 import java.time.Instant
 
 /**
@@ -177,11 +179,29 @@ object IntellijSession:
       _         <- Console.printLine(s"IDE MCP server: ${ide.describe}; skills: $skillRoot")
     yield Driver(peer, templates(0), templates(1), ids, ide, skillRoot)
 
-  /** The metrics every eval record carries, from a turn's `_meta.soness`. */
-  val MetricNames: List[String] = List(
-    "model", "ending", "latencyMs", "toolCalls", "jevCalls", "jevInputTokens", "jevOutputTokens",
-    "llmCalls", "llmInputTokens", "llmOutputTokens", "jevLatencyMs", "llmLatencyMs", "toolLatencyMs", "costUsd",
-  )
+  /** A turn's metrics as a record holds them: soness's `_meta.soness`, or what another agent's run reported. */
+  final case class RecordMetrics(
+      model: Option[String] = None, ending: Option[String] = None, latencyMs: Option[Long] = None, toolCalls: Option[Int] = None,
+      jevCalls: Option[Int] = None, jevInputTokens: Option[Long] = None, jevOutputTokens: Option[Long] = None,
+      llmCalls: Option[Int] = None, llmInputTokens: Option[Long] = None, llmOutputTokens: Option[Long] = None,
+      jevLatencyMs: Option[Long] = None, llmLatencyMs: Option[Long] = None, toolLatencyMs: Option[Long] = None,
+      costUsd: Option[Double] = None,
+  ) derives Schema, CanEqual
+
+  final case class CallRecord(tool: String, input: String, status: String) derives Schema, CanEqual
+
+  /** The parallel-tasks eval's own fields: each part's result, the timeline by area, the estimate, and each loop's span. */
+  final case class AreaTime(ms: Long, calls: Int) derives Schema, CanEqual
+  final case class LoopSpan(startMs: Long, endMs: Long, calls: Int) derives Schema, CanEqual
+  final case class ParallelExtra(parts: Map[String, Boolean] = Map.empty, timeline: Map[String, AreaTime] = Map.empty,
+      parallelEstimateMs: Option[Long] = None, loops: Map[String, LoopSpan] = Map.empty) derives Schema, CanEqual
+
+  /** A sample's record. Records before December 2026 have the metrics as their own fields (`dev.tools.RunSummary` reads both). */
+  final case class TaskRecord(
+      at: Instant, eval: String, task: String, arm: String, label: Option[String], ide: String, passed: Boolean,
+      checks: Map[String, Boolean], failedCalls: Int, error: Option[String], metrics: Option[RecordMetrics],
+      extra: Option[ParallelExtra], calls: List[CallRecord],
+  ) derives Schema, CanEqual
 
   /**
    * Appends one record per sample to `target/evals/<eval>.jsonl`, so runs can be compared across orchestration changes:
@@ -189,30 +209,15 @@ object IntellijSession:
    * check, the turn's metrics, and its tool calls.
    */
   def record(eval: String, task: String, ide: Ide, turn: Turn, checks: List[(String, Boolean)], arm: String = "jev",
-      extra: Json.Obj = Json.Obj()): Task[Unit] =
+      extra: Option[ParallelExtra] = None): Task[Unit] =
     for
-      label <- System.env("SONESS_EVAL_LABEL")
-      dir   <- property("user.dir").map(d => Path.of(d, "target", "evals"))
-      line   = Json.Obj(
-                 Chunk[(String, Json)](
-                   "at" -> Json.Str(Instant.now.toString),
-                   "eval" -> Json.Str(eval),
-                   "task" -> Json.Str(task),
-                   "arm" -> Json.Str(arm),
-                   "label" -> label.fold[Json](Json.Null)(Json.Str(_)),
-                   "ide" -> Json.Str(if ide.real then "intellij" else "mock"),
-                   "passed" -> Json.Bool(turn.error.isEmpty && checks.forall(_._2)),
-                   "checks" -> Json.Obj(Chunk.from(checks.map((name, ok) => name -> Json.Bool(ok)))),
-                   "failedCalls" -> Json.Num(turn.failedCalls),
-                   "error" -> turn.error.fold[Json](Json.Null)(Json.Str(_)),
-                 ) ++ Chunk.from(MetricNames.map(n => n -> turn.metric(n).getOrElse(Json.Null))) :+
-                   ("extra" -> extra) :+
-                   ("calls" -> Json.Arr(Chunk.from(turn.calls.map(c =>
-                     Json.Obj("tool" -> Json.Str(c.tool), "input" -> Json.Str(c.input), "status" -> Json.Str(c.status)))))),
-               ).toJson
-      _     <- ZIO.attemptBlocking:
-                 Files.createDirectories(dir)
-                 Files.writeString(dir.resolve(s"$eval.jsonl"), line + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND)
+      label   <- System.env("SONESS_EVAL_LABEL")
+      dir     <- property("user.dir").map(d => Path.of(d, "target", "evals"))
+      metrics <- ZIO.foreach(turn.metrics)(m => ZIO.fromEither(EvalCodecs.decode[RecordMetrics](m.toJson))
+                   .mapError(e => IllegalStateException(s"the turn's metrics aren't a record's: $e")))
+      at      <- Clock.instant
+      _       <- EvalRecords.append(eval, TaskRecord(at, eval, task, arm, label, if ide.real then "intellij" else "mock",
+                   turn.error.isEmpty && checks.forall(_._2), checks.toMap, turn.failedCalls, turn.error, metrics, extra, turn.calls.map(c => CallRecord(c.tool, c.input, c.status))), dir)
     yield ()
 
   /** A metric's values across samples, as `mean (min–max)`, or `?` when no sample has it. */

@@ -77,6 +77,7 @@ object Rendering:
   private def trajectoryOf(id: String, model: Option[String], steps: Vector[Step], soness: Soness): Trajectory =
     Trajectory(
       agent = Agent(AgentName, version, model),
+      schemaVersion = AtifVersion.Current,
       steps = NonEmptyChunk.fromIterableOption(steps).getOrElse(NonEmptyChunk(Step.System(1, Content(id)))),
       trajectoryId = Some(TrajectoryId(id)),
       extra = obj(RootExtra(soness)),

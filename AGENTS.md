@@ -26,6 +26,10 @@ facts and exceptions.
   reloads the build at the next command, and `localDeps` shows what it replaces. After switching, delete
   `target/out/jvm/scala-3.10.1/zio-*` if a sibling's classes show as `Not found`. The branch
   `atif-trajectories` needs zio-evals from source (its `atif` and inspector aren't released yet).
+- zio-evals (and its inspector) stay at 0.6.0, and so zio-decisions at 0.2.0 (zio-evals 0.6.0 depends on it): zio-evals 0.7.0
+  replaces the ATIF model (`Step.Agent`, `Step.System` and `subagentTrajectories` are gone), which breaks the trajectory
+  recording and viewing test code (`trajectory/Trajectories`, `Rendering`, `TrajectoriesSpec`, `dev/TrajectoryView`: 98 compile
+  errors). Migrate those to the new ATIF, then take zio-evals 0.7.0 and zio-decisions 0.2.1 together.
 - `src/test/scala/com/jamesward/zio_decisions/typesafe/FakeJev.scala` (and `JevDecisionEvalSpec`) are in
   zio-decisions' `typesafe` package because `FakeJev` is a `TypeSafe.Transport`, which with its wire types is
   package-private there.

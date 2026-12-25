@@ -19,7 +19,7 @@ val zioVersion = "2.1.28"
 libraryDependencies ++= Seq(
   "com.jamesward" %% "zio-acp"       % "0.1.0",
   "com.jamesward" %% "zio-bedrock"   % "0.2.2",
-  "com.jamesward" %% "zio-http-mcp"  % "0.16.2",
+  "com.jamesward" %% "zio-http-mcp"  % "0.16.4",
   "com.jamesward" %% "zio-decisions" % "0.2.0",
   "com.jamesward" %% "zio-evals"     % "0.6.0" % Test,
   // zio-evals' trajectory inspector (`./sbta inspector`; `TrajectoriesSpec` checks the trajectories with its index)
@@ -28,13 +28,13 @@ libraryDependencies ++= Seq(
 
 libraryDependencies ++= Seq(
   "dev.zio"       %% "zio"             % zioVersion,
-  "dev.zio"       %% "zio-http"        % "3.12.0",
+  "dev.zio"       %% "zio-http"        % "3.12.1",
   "dev.zio"       %% "zio-logging"     % "2.5.5",
 
   "dev.zio"       %% "zio-test"     % zioVersion % Test,
   "dev.zio"       %% "zio-test-sbt" % zioVersion % Test,
 
-  "com.jamesward" % "skills" % "0.0.33" % Skills,
+  "com.jamesward" % "skills" % "0.0.35" % Skills,
 )
 
 enablePlugins(JavaAppPackaging)

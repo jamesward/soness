@@ -12,7 +12,7 @@ scalacOptions ++= Seq(
 // which soness reads too)
 skillsJarsOutputDir := Some(file(".agents/skills"))
 
-val zioVersion = "2.1.28"
+val zioVersion = "2.2.0"
 
 // Changing a library and soness together: list its checkout in the gitignored `.local-deps` (sbt-local-deps), and
 // its dependency below comes from that source instead of the release (see AGENTS.md)

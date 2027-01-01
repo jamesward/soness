@@ -8,7 +8,7 @@ ARG TARGETARCH
 ARG GRAALVM_TAG=graal-25.5.5.0.3
 ARG GRAALVM_JDK=25.0.5.0.3
 ARG GRAALVM_RELEASE=25i5
-ARG UPX_VERSION=5.3.0
+ARG UPX_VERSION=5.3.1
 
 # what native-image links with: gcc and the static libraries (the latter are in CodeReady Builder, off by default)
 RUN microdnf install -y --enablerepo=ol10_codeready_builder gcc glibc-static zlib-ng-compat-static libstdc++-static \
